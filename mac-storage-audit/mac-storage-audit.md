@@ -72,31 +72,39 @@ The default mode prints the main candidates. `--details` lists larger folders, s
 
 ## Reviewed cleanup plan
 
-`storage-cleanup.command` on the Desktop opens in read-only preview. In an interactive mode, each temporary build folder is shown once with its reviewed relative paths. Answer `y` to select all listed paths in that group or `s` to choose them individually. The Xet cache and DeviceSupport paths have individual prompts. Enter defaults to `n`. The script then prints the selected paths and total size, clears any queued input, and waits for a fresh lowercase `y`. Everything before that final answer is read-only. Any other answer, Enter, or end-of-input cancels the batch.
+[`storage-cleanup.command`](storage-cleanup.command) opens in read-only preview. In an interactive mode, each temporary build folder and AI IDE cache group is shown once with its reviewed relative paths. Answer `y` to select all listed paths in that group or `s` to choose them individually. The Xet cache and DeviceSupport paths have individual prompts. Enter defaults to `n`. The script then prints the selected paths and total size, clears any queued input, and waits for a fresh lowercase `y`. Everything before that final answer is read-only. Any other answer, Enter, or end-of-input cancels the batch.
 
 Use `--delete` or `--delete-caches` for permanent deletion. Use `--hold` or `--hold-caches` to move the approved items into a private batch folder under `~/Library/Application Support/Storage Cleanup Hold` instead. Hold mode uses same-volume renames.
 
-The script accepts specific reviewed paths only. It rejects root and parent directories, symlinked paths, mounted volumes, paths in use, and candidates containing known protected entries such as Git metadata, source packages, Xcode archives, and dSYMs. The device option checks that the retained `arm64e` symbol cache is still present and finalized.
+In `--delete` mode, Xcode’s main `~/Library/Developer/Xcode/DerivedData` directory is one yes/no choice. Approving it deletes the whole directory, including any package checkouts with local edits, archives, and debug symbols it contains. Simulator cleanup offers one yes/no choice per missing iOS runtime, covering shut-down devices that depend on that runtime. Devices with an installed runtime are preserved, including devices whose runtime is installed but unsupported on the current macOS. Xcode’s `simctl` permanently removes the selected devices and their installed apps and data. Both options appear in preview and are selectable only in `--delete` mode.
+
+Interactive deletion measures DerivedData and simulator data after you select them, then shows the measured sizes for final confirmation. After confirmation, deleting the entire DerivedData directory can force-quit verified Xcode and GitHub Copilot for Xcode processes holding files there. Save your work before confirming. For DerivedData, a shell’s working directory and read-only directory scans by macOS Storage do not block cleanup. Actual open files still block cleanup unless a verified app releases them. The script skips any path that remains in use and continues with the other selections. The read-only preview measures all eligible paths.
+
+In `--delete` mode, skipping every folder still reconciles `~/Library/Developer/CoreSimulator/Devices/device_set.plist`, without asking for deletion confirmation. If you select folders, reconciliation follows the confirmed deletion run. It removes stale default and pairing references only when the device is absent from both Xcode’s registry and the device-set directory.
+
+The script discovers Xcode build folders directly under `/private/tmp` and in their `DerivedData` children. It verifies workspace metadata or a matching Wrenda build log, then offers known generated subdirectories. It rejects symlinked paths, mounted volumes, and paths in use. For individual cleanup paths, it also rejects candidates with protected entries such as Git metadata, source packages, Xcode archives, and dSYMs. It rechecks DeviceSupport version retention before changing any selected symbol folder.
+
+The script offers Chromium’s `Cache` and `Code Cache` folders for Codex and Cursor and their browser partitions, plus older Cursor build folders under `CachedData`. It checks for open files in each cache separately. Quit the affected app and rerun the script to include any busy caches it skipped. It keeps the newest Cursor build cache and the caches for installed Cursor builds detected in `/Applications` or `~/Applications`. If it cannot verify the installed build, it skips Cursor’s build caches. Chats, settings, extensions, and sign-in data are preserved. The preview measures the eligible cache folders each time it runs.
 
 | Area | Measured | Selected paths |
 |---|---:|---|
-| `/private/tmp` | **25.11 GB** | Only `Build/Intermediates.noindex`, indexes, and compiler caches in the five reviewed Wrenda build folders. `Build/Products`, logs, and project metadata are outside the move list. Finish the jobs before moving generated files. |
+| `/private/tmp` | **25.11 GB at the original audit** | `Build/Intermediates.noindex`, indexes, and compiler caches in discoverable Xcode build folders. The preview measures the current candidates. Finish the jobs before moving generated files. |
 | `~/.cache/huggingface/xet` | **9.97 GB** | Only the verified Xet `chunk-cache`. Upload staging was empty during the audit and is preserved along with logs and the Hub cache. Finish any transfers first. [Hugging Face cache documentation](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache) |
-| `~/Library/Developer/Xcode/iOS DeviceSupport` | **27.89 GB** | Only `iPhone17,3 27.0 (24A5370h)` and `iPhone17,3 27.0 (24A5408d)`. Both have a 27.0 `arm64e` symbol cache and an additional top-level symbol set marked 26.5 or 26.6, respectively. |
+| `~/Library/Developer/Xcode/iOS DeviceSupport` | **27.89 GB at the original audit** | Older verified device symbol folders are offered individually. The preview measures the current candidates. |
 | **Total** | **62.97 GB** | Measured size of reviewed candidates. |
 
-**DeviceSupport retention.** Keep `iPhone17,3 27.0.1 (24A446)` and the single cached version for every other device model. Also keep `iPhone17,3 27.0 (24A437)` (**7.09 GB**) because its `arm64e/Info.plist` records **27.1**, even though Finder labels the folder **27.0**. A byte comparison found **4,633 symbol files that differ** from the retained `24A446` cache, so the latter does not preserve that symbol set.
+**DeviceSupport retention.** The script compares the OS versions in the folder names numerically for each device model. It keeps every build of the latest version and offers older verified folders only after verifying a symbol cache for that model’s latest version. For `iPhone17,3`, this keeps `27.0.1 (24A446)` and offers `27.0 (24A437)`. The two folders contain distinct symbols, so keep `24A437` if you still need to symbolicate crashes from that build.
 
 Move older device symbols aside only if you no longer debug those OS builds or need to symbolicate crash reports from them. Xcode can recollect matching symbols from a device that still runs the needed release. Use the cache-only mode if you may need the older symbols. [Apple’s device symbol documentation](https://developer.apple.com/documentation/xcode/adding-identifiable-symbol-names-to-a-crash-report)
 
 During the live check, `lldb-rpc-server` held files open in both reviewed DeviceSupport folders. End the debug session and quit Xcode before changing those folders. The script reports open files in preview and blocks operations while they remain open.
 
 ```sh
-"$HOME/Desktop/storage-cleanup.command"                 # Preview only
-"$HOME/Desktop/storage-cleanup.command" --delete-caches # Delete reviewed build intermediates and Xet chunks
-"$HOME/Desktop/storage-cleanup.command" --delete        # Also offer the two reviewed DeviceSupport folders
-"$HOME/Desktop/storage-cleanup.command" --hold-caches   # Move reviewed build intermediates and Xet chunks
-"$HOME/Desktop/storage-cleanup.command" --hold          # Also offer the two reviewed DeviceSupport folders
+./storage-cleanup.command                 # Preview only
+./storage-cleanup.command --delete-caches # Delete reviewed build, Xet, and AI IDE caches
+./storage-cleanup.command --delete        # Also offer whole DerivedData, reviewed DeviceSupport folders, and individual simulators
+./storage-cleanup.command --hold-caches   # Move reviewed build, Xet, and AI IDE caches
+./storage-cleanup.command --hold          # Also offer older DeviceSupport folders
 ```
 
 The final summary lists each fully deleted or successfully moved path and the total size measured before the operation. Hold mode prints the batch folder. Inside it, each item retains its original directory structure for restoration. A same-disk move does not free disk space. Finder’s automatic 30-day Trash removal was enabled during the audit, so hold mode stores approved files outside Trash. [Apple’s Trash guide](https://support.apple.com/guide/mac-help/delete-files-and-folders-on-mac-mchlp1093/mac)
@@ -323,7 +331,7 @@ To archive recordings or an inactive checkout, copy to an external drive and ver
 
 ### storage-cleanup.command
 
-Current Desktop script for the interactive cleanup run.
+Archived Desktop script from the audit. Use [storage-cleanup.command](storage-cleanup.command) for the current version.
 
 ```bash
 #!/bin/bash
