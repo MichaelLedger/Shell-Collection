@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <description>Build iOS Simulator apps from pinned Swift packages. Select one or more apps and regional schemes in Build with Parameters.</description>
+  <properties>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>5</daysToKeep>
+        <numToKeep>5</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>1</artifactNumToKeep>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.TextParameterDefinition>
+          <name>BUILD_PLAN</name>
+          <defaultValue>FC=FreePrints Cards Release
+Ink=Ink Release
+GC=fpus
+PA=paus
+STI=SimplyToImpress
+PT=fpus,easytiles
+FPG=FPGifts
+PC=PersonalCreations
+GA=Gifts
+PG=Postagram Release
+FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
+PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL</defaultValue>
+          <description>Keep one line per app. Remove apps or schemes to build a subset. The default covers all 12 apps and 29 schemes.</description>
+        </hudson.model.TextParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.scm.NullSCM"/>
+  <customWorkspace>/Volumes/ExDisk/Jenkins-workspace/FP_iOS_Simulator</customWorkspace>
+  <canRoam>true</canRoam>
+  <disabled>false</disabled>
+  <triggers>
+    <hudson.triggers.TimerTrigger>
+      <spec>TZ=Asia/Shanghai
+0 12,18 * * *</spec>
+    </hudson.triggers.TimerTrigger>
+  </triggers>
+  <concurrentBuild>false</concurrentBuild>
+  <builders>
+    <hudson.tasks.Shell>
+      <command><![CDATA[#!/bin/bash
+set -euo pipefail
+cd "$WORKSPACE"
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+export GIT_TERMINAL_PROMPT=0
+df -h . "$HOME"
+xcodebuild -version
+/usr/bin/python3 -u - <<'PY' | awk '/^(Preparing |Saved |Clearing |Publishing |Published |Building |Packaged |FAILED |Finished |Resolved |[A-Z]+[ _]|release\/|\*\*|error:|fatal:)|: error: / {print; fflush()}'
+import hashlib, json, os, platform, plistlib, shutil, subprocess, sys, zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from build_simulator import parse_plan, prepare, build, git, release_build_number
+
+def profile(branch, project, pins):
+    return dict(MAIN_BRANCH=branch,
+                PROJECT_PATH=project, SUBMODULE_BRANCH_MAPPING=pins)
+
+cards = profile("70.20_cards", "Synergy.xcodeproj",
+                {"GiftsEverywhereSDK": "FG_8.15.16", "MyDealsSDK": "MD_4.22.16"})
+apps = {
+    "FC": cards,
+    "Ink": cards,
+    "PG": cards,
+    "GA": profile("release/5.11_gift", "Synergy.xcodeproj",
+                  {"GiftsEverywhereSDK": "FG_8.15.12", "MyDealsSDK": "MD_4.23.12"}),
+    "GC": profile("GC_1.16.0", "Calendar/FullBellyIntl.xcodeproj",
+                  {"Calendar/MyDealsSDK": "MD_4.22.6"}),
+    "PA": profile("PA_2.14", "PhotoArts/PhotoArts.xcodeproj",
+                  {"PhotoArts/MyDealsSDK": "MD_4.22.3"}),
+    "STI": profile("release/1.24_sti", "Synergy.xcodeproj",
+                   {"GiftsEverywhereSDK": "FG_8.15.14", "MyDealsSDK": "MD_4.23.14"}),
+    "FP": profile("FP_4.53", "FreePrints/FullBellyIntl.xcodeproj",
+                  {"FreePrints/MyDealsSDK": "MD_4.23.0"}),
+    "PB": profile("PB_3.22.0", "PhotoBooks/Wrenda.xcodeproj",
+                  {"PhotoBooks/MyDealsSDK": "MD_4.22.2", "PhotoBooks/PBSubmodule": "MPB_3.22.0"}),
+    "PT": profile("PT_7.68", "PhotoTiles/FPTiles.xcodeproj",
+                  {"PhotoTiles/MyDealsSDK": "MD_4.21.4"}),
+    "FPG": profile("release/72.26_gifts", "Synergy.xcodeproj",
+                   {"GiftsEverywhereSDK": "FG_8.15.8", "MyDealsSDK": "MD_4.23.8"}),
+    "PC": profile("release/10.26_pc", "Synergy.xcodeproj",
+                  {"GiftsEverywhereSDK": "FG_8.16.10", "MyDealsSDK": "MD_4.23.10"}),
+}
+share = Path("/Volumes/AIShareDataPub/SimulatorBuilds")
+
+def mounted():
+    mounts = subprocess.check_output(["/sbin/mount"], text=True)
+    return any(line.split(" on ")[0].split("@")[-1].lstrip("/") == "10.4.0.16/AIShareDataPub"
+               and " on /Volumes/AIShareDataPub (smbfs" in line for line in mounts.splitlines())
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(4 * 1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def publish(archive, app, scheme, branch, revision):
+    print("Publishing", app, scheme)
+    if not mounted() or share.is_symlink() or not share.is_dir():
+        raise OSError("Expected smb://10.4.0.16/AIShareDataPub/SimulatorBuilds")
+    label = {"FP": scheme.upper(), "PB": "PB" + scheme[-2:],
+             "PT": "PT" if scheme == "fpus" else "ET"}.get(app, app.upper())
+    name = f"{label}-Simulator-{platform.machine()}.zip"
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip():
+            raise ValueError("Corrupt simulator ZIP")
+        plist, = [n for n in z.namelist() if n.count("/") == 1 and n.endswith(".app/Info.plist")]
+        info = plistlib.loads(z.read(plist))
+    if info["DTPlatformName"] != "iphonesimulator":
+        raise ValueError("Unexpected platform")
+    index = share / "versions.json"
+    versions = json.loads(index.read_text()) if index.exists() else {}
+    checksum = digest(archive)
+    versions[name] = dict(app=app, scheme=scheme, branch=branch, commit=revision,
+                          version=info["CFBundleShortVersionString"], build=info["CFBundleVersion"],
+                          bundleID=info["CFBundleIdentifier"], sha256=checksum)
+    temp = share / ("." + name + ".partial")
+    metadata = share / ".versions.json.partial"
+    try:
+        temp.unlink(missing_ok=True)
+        metadata.unlink(missing_ok=True)
+        with temp.open("xb") as out, archive.open("rb") as src:
+            shutil.copyfileobj(src, out, 4 * 1024 * 1024)
+        if digest(temp) != checksum:
+            raise OSError("SMB checksum mismatch")
+        with metadata.open("x") as out:
+            json.dump(versions, out, indent=2, sort_keys=True)
+        temp.replace(share / name)
+        metadata.replace(index)
+    finally:
+        temp.unlink(missing_ok=True)
+        metadata.unlink(missing_ok=True)
+    print("Published", name, versions[name]["version"], revision[:10])
+
+def build_scheme(project, scheme, output, archive, number):
+    try:
+        build(project, scheme, output, archive, number)
+    except subprocess.CalledProcessError:
+        # Xcode can resolve swift-h3 without populating its nested C sources.
+        package = output / "SourcePackages/checkouts/swift-h3"
+        sub = "Sources/CH3/h3"
+        if not (package / ".git").exists() or (package / sub / "src/h3lib/lib/vertex.c").is_file():
+            raise
+        lock = project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        pins = json.loads(lock.read_text())["pins"]
+        if not any(p["identity"] == "swift-h3" and p["state"]["revision"] == git(package, "rev-parse", "HEAD")
+                   for p in pins):
+            raise
+        print("Preparing pinned H3 sources for", scheme)
+        git(package, "submodule", "update", "--init", "--checkout", "--", sub)
+        if git(package / sub, "rev-parse", "HEAD") != git(package, "rev-parse", "HEAD:" + sub):
+            raise
+        build(project, scheme, output, archive, number)
+
+def clear_cache(directory):
+    if directory.resolve() != directory or directory.parent.parent != workspace / "build":
+        raise ValueError(f"Unsafe cache path: {directory}")
+    if directory.exists():
+        print("Clearing", directory)
+        shutil.rmtree(directory)
+
+workspace = Path.cwd()
+plan = parse_plan(os.environ["BUILD_PLAN"], apps)
+supported = parse_plan("""FC=FreePrints Cards Release
+Ink=Ink Release
+GC=fpus
+PA=paus
+STI=SimplyToImpress
+PT=fpus,easytiles
+FPG=FPGifts
+PC=PersonalCreations
+GA=Gifts
+PG=Postagram Release
+FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
+PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL""", apps)
+for app, schemes in plan.items():
+    if not set(schemes).issubset(supported[app]):
+        sys.exit(f"Unsupported scheme in {app}: {schemes}")
+archives = workspace / "build/simulator"
+archives.mkdir(parents=True, exist_ok=True)
+for old in archives.glob("*.app.zip"):
+    old.unlink()
+failed = []
+uploader = ThreadPoolExecutor(max_workers=1)
+uploads = {}
+for app, schemes in plan.items():
+    print("Preparing", app, apps[app]["MAIN_BRANCH"])
+    try:
+        root = workspace / app
+        if not (root / ".git").exists():
+            sys.exit(f"Missing checkout {root}")
+        branch = apps[app]["MAIN_BRANCH"]
+        changes = git(root, "status", "--porcelain", "-uno", "--ignore-submodules=untracked")
+        if changes:
+            sys.exit(f"Tracked changes in {root}: {changes[:500]}")
+        git(root, "fetch", "--no-tags", "--no-recurse-submodules", "origin",
+            f"refs/heads/{branch}:refs/remotes/origin/{branch}")
+        git(root, "checkout", "--no-overwrite-ignore", "--detach", f"refs/remotes/origin/{branch}")
+        git(root, "submodule", "update", "--init", "--recursive", "--checkout")
+        git(root, "lfs", "pull")
+        config = dict(apps[app], PROJECT_PATH=str(root / apps[app]["PROJECT_PATH"]))
+        project = prepare(workspace, app, config, schemes)
+        revision = git(root, "rev-parse", "HEAD")
+        number = release_build_number(root, app)
+    except (SystemExit, OSError, subprocess.CalledProcessError) as exc:
+        print("FAILED checkout", app, exc)
+        failed.append(app)
+        continue
+    output = workspace / "build" / app
+    clear_cache(output / "DerivedData")
+    for scheme in schemes:
+        print("Building", app, scheme)
+        archive = archives / f"{app}-{scheme}-{platform.machine()}.app.zip"
+        try:
+            build_scheme(project, scheme, output, archive, number)
+            uploads[f"{app}/{scheme}"] = uploader.submit(publish, archive, app, scheme, branch, revision)
+        except (SystemExit, OSError, subprocess.CalledProcessError, KeyError, ValueError) as exc:
+            print("FAILED build", app, scheme, exc)
+            failed.append(f"{app}/{scheme}")
+        finally:
+            clear_cache(output / "DerivedData")
+    clear_cache(output / "SourcePackages")
+uploader.shutdown(wait=True)
+for item, result in uploads.items():
+    try:
+        result.result()
+    except Exception as exc:
+        print("FAILED publish", item, exc)
+        failed.append(item)
+print("Finished", len(list(archives.glob("*.app.zip"))), "archives. Failures", failed)
+raise SystemExit(bool(failed))
+PY]]></command>
+    </hudson.tasks.Shell>
+  </builders>
+  <publishers>
+    <hudson.tasks.ArtifactArchiver>
+      <artifacts>build/simulator/*.app.zip</artifacts>
+      <allowEmptyArchive>false</allowEmptyArchive>
+      <onlyIfSuccessful>true</onlyIfSuccessful>
+      <followSymlinks>false</followSymlinks>
+    </hudson.tasks.ArtifactArchiver>
+  </publishers>
+  <buildWrappers/>
+</project>
