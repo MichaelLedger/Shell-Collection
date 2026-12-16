@@ -63,8 +63,10 @@ Paths are relative to each checkout. Each run fetches the latest commit on the c
 
 1. The **Execute shell** command in `config.xml` validates the plan, checks for tracked changes, checks out the configured remote tip in detached HEAD mode, updates submodules, and pulls LFS files. The job reuses `$WORKSPACE/<app>`.
 2. `build_simulator.py` verifies the app revision, shared schemes and every submodule. If an SDK branch tip differs from the app's pin, Jenkins logs a `WARNING` with both commits and builds with the pinned commit. A missing submodule or a checkout at the wrong commit still stops that app.
-3. Xcode builds Debug for the generic iOS Simulator using the Mac's native architecture, signing disabled and pinned Swift packages. The job retries a missing nested H3 checkout only after checking its pinned revision. It does not boot a simulator.
+3. Xcode builds Debug for the generic iOS Simulator using the Mac's native architecture, default simulator signing and pinned Swift packages. The job retries a missing nested H3 checkout only after checking its pinned revision. It does not boot a simulator.
 4. The helper checks the simulator product and executable, applies the build-number rules below, and packages the app with `ditto`. A single uploader publishes completed ZIPs while the next scheme builds.
+
+After build-number edits, the helper re-signs extensions first and the app last with an ad hoc signature. Before packaging each scheme it verifies the signatures and checks the launcher's embedded application identifier, app Keychain group and shared `com.planetart.common` group. FreePrints Gifts also requires the UK group. Look for `OK simulator signing and Keychain entitlements` in the console. A failed check leaves that scheme's previous SMB package in place.
 
 ### Build numbers
 
@@ -85,6 +87,7 @@ For the count-based apps, the helper sets and reads back `CFBundleVersion` in th
 
 - The uploader checks that `/Volumes/AIShareDataPub` is mounted from `10.4.0.16` over SMB. The destination directory `SimulatorBuilds` must already exist.
 - Each app or region has a stable filename such as `FPUS-Simulator-arm64.zip`, `PBCA-Simulator-arm64.zip`, or `ET-Simulator-arm64.zip`. The uploader checks ZIP integrity and platform, verifies the temporary SMB copy by SHA-256, then replaces the package and its index in sequence.
+- If SMB reports a busy ZIP or index, the uploader retries that rename every 10 seconds for up to two minutes. Close previews and extract a local copy to avoid holding the shared ZIP open.
 - The share's `versions.json` records the app, scheme, branch, commit, version, build, bundle ID and SHA-256 per filename. Any local copy is a snapshot. Partial runs preserve other entries. An interrupted update between the two replacements can leave a mismatch. Rerun the affected scheme to repair it.
 - Jenkins clears old workspace ZIPs at run start, DerivedData after each scheme, and SourcePackages after each app. It archives `build/simulator/*.app.zip` for successful jobs only and keeps up to five builds for five days with one artifact set. Local `build/` is ignored, disposable output. Keep the CI checkouts and helper outside that folder.
 - Look for `FAILED checkout`, `FAILED build`, or `FAILED publish` in the console. Check tracked changes, full Git history, SDK pins, Xcode or the SMB mount as appropriate. Successful uploads can remain on SMB even if a later scheme fails. Retry only failed schemes.

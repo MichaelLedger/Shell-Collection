@@ -99,6 +99,28 @@ def release_build_number(root, app):
     return str(number)
 
 
+def verify_keychain(executable, bundle_id):
+    # Read the simulator entitlements from the single-architecture launcher.
+    headers = subprocess.check_output(["xcrun", "otool", "-l", executable], text=True)
+    section = re.search(r"sectname __entitlements\s+segname __TEXT\s+addr \S+\s+"
+                        r"size (\S+)\s+offset (\d+)", headers)
+    if not section:
+        sys.exit(f"{bundle_id} has no simulator entitlements")
+    with executable.open("rb") as binary:
+        binary.seek(int(section[2]))
+        entitlements = plistlib.loads(binary.read(int(section[1], 0)))
+    app_id = entitlements.get("application-identifier", "")
+    prefix, _, identifier = app_id.partition(".")
+    groups = entitlements.get("keychain-access-groups", [])
+    required = {app_id, prefix + ".com.planetart.common"}
+    if bundle_id == "com.planetart.fpgifts.ww":
+        required.add(prefix + ".com.planetart.common.uk")
+    if (not prefix or identifier != bundle_id or not isinstance(groups, list)
+            or not required.issubset(groups)):
+        sys.exit(f"{bundle_id} lacks its app ID or shared Keychain groups")
+    print("OK simulator signing and Keychain entitlements", app_id)
+
+
 def build(project, scheme, output, archive, number=None):
     derived = output / "DerivedData" / scheme
     arch = platform.machine()
@@ -108,7 +130,7 @@ def build(project, scheme, output, archive, number=None):
         "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
         "-derivedDataPath", derived, "-clonedSourcePackagesDirPath", output / "SourcePackages",
         "-onlyUsePackageVersionsFromResolvedFile", "ONLY_ACTIVE_ARCH=YES",
-        f"ARCHS={arch}", "CODE_SIGNING_ALLOWED=NO", "build",
+        f"ARCHS={arch}", "build",
     ], check=True)
     products = derived / "Build/Products/Debug-iphonesimulator"
     apps = list(products.glob("*.app"))
@@ -119,14 +141,18 @@ def build(project, scheme, output, archive, number=None):
         info = plistlib.load(file)
     if info["DTPlatformName"] != "iphonesimulator" or not (app / info["CFBundleExecutable"]).is_file():
         sys.exit(f"Invalid simulator product: {app}")
-    if number is not None:
-        # Some targets hard-code CFBundleVersion instead of using CURRENT_PROJECT_VERSION.
-        for bundle in [app, *app.glob("PlugIns/*.appex")]:
+    # Plist edits invalidate signatures. Seal extensions before their containing app.
+    for bundle in [*app.glob("PlugIns/*.appex"), app]:
+        if number is not None:
             plist = bundle / "Info.plist"
             subprocess.run(["/usr/bin/plutil", "-replace", "CFBundleVersion", "-string", number, plist],
                            check=True)
             if plistlib.loads(plist.read_bytes())["CFBundleVersion"] != number:
                 sys.exit(f"Incorrect CFBundleVersion in {plist}")
+            subprocess.run(["codesign", "--force", "--sign", "-",
+                            "--preserve-metadata=identifier,entitlements,flags", bundle], check=True)
+        subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
+    verify_keychain(app / info["CFBundleExecutable"], info["CFBundleIdentifier"])
     archive.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
     print(f"Packaged {info['CFBundleIdentifier']} in {archive}")

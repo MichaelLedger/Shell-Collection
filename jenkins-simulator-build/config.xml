@@ -53,7 +53,7 @@ export GIT_TERMINAL_PROMPT=0
 df -h . "$HOME"
 xcodebuild -version
 /usr/bin/python3 -u - <<'PY' | awk '/^(Preparing |Saved |Clearing |Publishing |Published |Building |Packaged |FAILED |Finished |Resolved |[A-Z]+[ _]|release\/|\*\*|error:|fatal:)|: error: / {print; fflush()}'
-import hashlib, json, os, platform, plistlib, shutil, subprocess, sys, zipfile
+import errno, hashlib, json, os, platform, plistlib, shutil, subprocess, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from build_simulator import parse_plan, prepare, build, git, release_build_number
@@ -101,6 +101,17 @@ def digest(path):
             h.update(chunk)
     return h.hexdigest()
 
+def replace_on_share(source, target):
+    for attempt in range(13):
+        try:
+            source.replace(target)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EBUSY or attempt == 12:
+                raise
+            print("WARNING SMB file busy, retrying in 10 seconds", target.name)
+            time.sleep(10)
+
 def publish(archive, app, scheme, branch, revision):
     print("Publishing", app, scheme)
     if not mounted() or share.is_symlink() or not share.is_dir():
@@ -132,8 +143,8 @@ def publish(archive, app, scheme, branch, revision):
             raise OSError("SMB checksum mismatch")
         with metadata.open("x") as out:
             json.dump(versions, out, indent=2, sort_keys=True)
-        temp.replace(share / name)
-        metadata.replace(index)
+        replace_on_share(temp, share / name)
+        replace_on_share(metadata, index)
     finally:
         temp.unlink(missing_ok=True)
         metadata.unlink(missing_ok=True)
