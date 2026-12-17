@@ -1,292 +1,321 @@
 {
-  "ET-Simulator-arm64.zip": {
-    "app": "PT",
+  "ET-Simulator-arm64.app": {
+    "app": "EasyTiles.app",
     "branch": "PT_7.68",
-    "build": "16168",
+    "build": "16171",
     "bundleID": "com.planetart.easytiles.ww",
-    "commit": "e2a5c5bbbcf545c5b4dd6d905c83882af9bf8f7a",
+    "checkout": "PT",
+    "commit": "2278e4442d641af32fd12a6cc18000f5f1e4fac8",
     "scheme": "easytiles",
-    "sha256": "b603495dffe5d2c99007d86a997ed79aa4c0a1b3b9f8b2bc699d4b402b0f2a72",
+    "sha256": "5b4c4a3f9c13eb27ae759428f401e4f2a00d63697d935574c4f759f4ad751e34",
     "version": "6.15.0"
   },
-  "FC-Simulator-arm64.zip": {
-    "app": "FC",
+  "FC-Simulator-arm64.app": {
+    "app": "FreePrints Cards.app",
     "branch": "70.20_cards",
-    "build": "9022",
+    "build": "9023",
     "bundleID": "com.planetart.fpcards.ww",
-    "commit": "d6942b063e5572050bc10450cea6b1f9118535ca",
+    "checkout": "FC",
+    "commit": "b7dc86fadf38ee25ccaf13d0678753827cbe1899",
     "scheme": "FreePrints Cards Release",
-    "sha256": "e1ee752975bf0021b042ad3eca8efc6d07842f6e2e31f77abbb242c359fe944c",
+    "sha256": "a0a8275051db614a234534d0145e9b3aef20d28f38c307ab9218bd634b24186c",
     "version": "70.20.0"
   },
-  "FPCA-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPCA-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46825",
+    "build": "46830",
     "bundleID": "com.planetart.fpcanada",
-    "commit": "8ac48cf7e519102aba131de6a8c99d864e4787e4",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpca",
-    "sha256": "c5b3552627ba34340f8a224ef51e8bb908de573243cb05aba9ea4176afc0c18b",
+    "sha256": "e84bb413d696e3d211a2f527327274d55c7d1b80a708d6d053f56cbe6e7d004a",
     "version": "4.53.0"
   },
-  "FPDE-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPDE-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46825",
+    "build": "46830",
     "bundleID": "com.planetart.fpde",
-    "commit": "8ac48cf7e519102aba131de6a8c99d864e4787e4",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpde",
-    "sha256": "08f4a2625709a924b8fcd69af2c8b3284228f3837ea0b8969af3ed8a5b56a4f7",
+    "sha256": "ab109a9ebc426579657e11b1944ae9fd64944a0e20058416daac22bc15f0b69a",
     "version": "4.53.0"
   },
-  "FPES-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPES-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46822",
+    "build": "46830",
     "bundleID": "com.planetart.fpes",
-    "commit": "a7085674bbc7ad277e546fac7366f39ed6f9a4ce",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpes",
-    "sha256": "c5c0cd1350289211509ff5373f40289e3e9d7ec52cc9fb3aefd9e0428d0ba0d8",
+    "sha256": "90f5aaea3ffab640fbe26749212de116768e105b0b078762bb70296ab0ae80e9",
     "version": "4.53.0"
   },
-  "FPFR-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPFR-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46822",
+    "build": "46830",
     "bundleID": "com.planetart.fpfr",
-    "commit": "a7085674bbc7ad277e546fac7366f39ed6f9a4ce",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpfr",
-    "sha256": "2890d18cf877c7d09ea5fd846a4d3723539f6f5e75091f2bc1122578d6496b11",
+    "sha256": "af607a2e31209ad4d4be577d4b9b46bc15640994f728146f959d382fee3bc338",
     "version": "4.53.0"
   },
-  "FPG-Simulator-arm64.zip": {
-    "app": "FPG",
-    "branch": "release/72.26_gifts",
-    "build": "8143",
+  "FPG-Simulator-arm64.app": {
+    "app": "Gifts.app",
+    "branch": "release/72.27_gifts",
+    "build": "8150",
     "bundleID": "com.planetart.fpgifts.ww",
-    "commit": "fb8d54e02341a9ac6c3a4d3175021e85adfd6f2c",
+    "checkout": "FPG",
+    "commit": "496d9c13f47fd3bbc041fbe17223d8d6287ad4ab",
     "scheme": "FPGifts",
-    "sha256": "31e730ee0aad19a210e96c3636c5f12fea017c241695f45472db304361615d41",
-    "version": "72.26.0"
+    "sha256": "dc5bebc3ad6b8a3bb99bf17993e8493aec883409fee2da3fdba63e18aa0d78db",
+    "version": "72.27.0"
   },
-  "FPIE-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPIE-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46822",
+    "build": "46830",
     "bundleID": "com.planetart.fpie",
-    "commit": "a7085674bbc7ad277e546fac7366f39ed6f9a4ce",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpie",
-    "sha256": "92cefdfd690be1407eca9f7fe190609845909b319115caaddf540d5a0ce84d68",
+    "sha256": "efb7de2888867a12d9f7104b0019c5f1eb3a6b51dd99a4e0584b06bbee789175",
     "version": "4.53.0"
   },
-  "FPIT-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPIT-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46822",
+    "build": "46830",
     "bundleID": "com.planetart.fpit",
-    "commit": "a7085674bbc7ad277e546fac7366f39ed6f9a4ce",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpit",
-    "sha256": "936d03267498e49ce16ed0eb88915bcad94bddf4c14d87b408af99f4c9681aeb",
+    "sha256": "a5df9b83faa109d3f9fecaf07aac6f192bc58e3aa346759629df40159502fea5",
     "version": "4.53.0"
   },
-  "FPNL-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPNL-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46822",
+    "build": "46830",
     "bundleID": "com.planetart.fpnl",
-    "commit": "a7085674bbc7ad277e546fac7366f39ed6f9a4ce",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpnl",
-    "sha256": "afb5172948d9724bd310d3c4c9ebe1504425fb9c55d49668e5be87bc9bac27ea",
+    "sha256": "ef86fd7d3c75512f03d8c825ba4731027a23fcaface8e27fe445e4e3c3f609ff",
     "version": "4.53.0"
   },
-  "FPUK-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPUK-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46825",
+    "build": "46830",
     "bundleID": "com.planetart.fpuk",
-    "commit": "8ac48cf7e519102aba131de6a8c99d864e4787e4",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpuk",
-    "sha256": "4f8087915226d1d50432b336ca294ceb8c6bba5ee896ba41b8e04c37e0445e9d",
+    "sha256": "3d6c61b98785bacfac6f6e9ef5a088a2571c524a18002e216ee11e1ce6b01347",
     "version": "4.53.0"
   },
-  "FPUS-Simulator-arm64.zip": {
-    "app": "FP",
+  "FPUS-Simulator-arm64.app": {
+    "app": "FreePrints.app",
     "branch": "FP_4.53",
-    "build": "46825",
+    "build": "46830",
     "bundleID": "com.novadevelopment.freeprints",
-    "commit": "8ac48cf7e519102aba131de6a8c99d864e4787e4",
+    "checkout": "FP",
+    "commit": "cf238e52ebcc1f45079031caf69a5f7856495ce3",
     "scheme": "fpus",
-    "sha256": "118a328cca15bab59cc578a8932086396940d0a9692e7bc0821312c79c973451",
+    "sha256": "cf6c0e1083d6b39cab6501d6a3e1587b3a791c9c4a194a7c5932b3f0599994eb",
     "version": "4.53.0"
   },
-  "GA-Simulator-arm64.zip": {
-    "app": "GA",
+  "GA-Simulator-arm64.app": {
+    "app": "Gifts.com.app",
     "branch": "release/5.11_gift",
     "build": "2369",
     "bundleID": "com.planetart.gifts",
+    "checkout": "GA",
     "commit": "b9a879e09bc88c70c3f344128e75f562cf6a98e8",
     "scheme": "Gifts",
-    "sha256": "96aa845ea15f166c07cc0f53b0d4f838eb5cdf6b2c516c4f605f09942796b13c",
+    "sha256": "09b63dbcad7eef5a144d9e81333dad640e83863f283d63d559d0c10dfc195920",
     "version": "5.11.0"
   },
-  "GC-Simulator-arm64.zip": {
-    "app": "GC",
+  "GC-Simulator-arm64.app": {
+    "app": "PhotoCalendars.app",
     "branch": "GC_1.16.0",
-    "build": "39498",
+    "build": "39499",
     "bundleID": "com.planetart.calendars",
-    "commit": "3cbb906fc406ba17eb18ffbb8b15aff20c8bfb8e",
+    "checkout": "GC",
+    "commit": "1090679daa1c3912cf9ddb6c3cfe43bae4ee8449",
     "scheme": "fpus",
-    "sha256": "bced4f1c468f1074192e9b377ff13d6ff60238f4e858fc9edc315e9aed485be4",
+    "sha256": "fb3e3da134178d89f51e841ecbf0e44d977ea2d062baaf5bcde4171b8848a64d",
     "version": "1.16.0"
   },
-  "INK-Simulator-arm64.zip": {
-    "app": "Ink",
+  "INK-Simulator-arm64.app": {
+    "app": "Ink Cards.app",
     "branch": "70.20_cards",
-    "build": "9025",
+    "build": "9026",
     "bundleID": "com.sincerely.ink",
-    "commit": "d6942b063e5572050bc10450cea6b1f9118535ca",
+    "checkout": "Ink",
+    "commit": "b7dc86fadf38ee25ccaf13d0678753827cbe1899",
     "scheme": "Ink Release",
-    "sha256": "84af24deee2fe121e8e5d13dd0023f6baee07b5f316cae787eb0cdf25ee1a96f",
+    "sha256": "365613f7a2186d71671ec3c1b8e4426894eb3e746c6b63a2a8951c0ff0466ba7",
     "version": "70.20.0"
   },
-  "PA-Simulator-arm64.zip": {
-    "app": "PA",
+  "PA-Simulator-arm64.app": {
+    "app": "Photo Art.app",
     "branch": "PA_2.14",
-    "build": "3042",
+    "build": "3045",
     "bundleID": "com.planetart.photoart",
-    "commit": "15cc5a343156d3f9050aec1b9f791bd4ea705703",
+    "checkout": "PA",
+    "commit": "998341509ef1809746c13d6333260262d5fd6e18",
     "scheme": "paus",
-    "sha256": "68e6eb26cd43246d70e69babe6b711fa8af3678852a46d598be448c3025e445a",
+    "sha256": "89b981f2ed7e7b4aa05eae7e5ad1dec6654f7575b1e1b50cfca36747bd74e88f",
     "version": "2.14.0"
   },
-  "PBCA-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBCA-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.canada",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaCA",
-    "sha256": "fd60072837a1a8c308b48ad0ed2630c1f61406bd6178de73563db873fd510903",
+    "sha256": "3fbc53616560a68d75a9ef4e98e22cfb9c25bd158bc28eadd9859f31d8879288",
     "version": "3.22.0"
   },
-  "PBDE-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBDE-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.de",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaDE",
-    "sha256": "854719f154a119ae656b20069c2e7c7a9afd8f541366f245a393f8154f4a11d7",
+    "sha256": "a431df17c5be97be4b6cefe46baa59015c409873fcc8f1d879d4bdb57740acdb",
     "version": "3.22.0"
   },
-  "PBES-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBES-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.es",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaES",
-    "sha256": "a94488e3281f038b304eb2d8c16e910879c61ff42a4579d549b1cdf50e957d0e",
+    "sha256": "73aa37196f7650a0ae6d70855b41d2f5f0a47f7d7062313fc8e91871fccc526a",
     "version": "3.22.0"
   },
-  "PBFR-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBFR-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.fr",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaFR",
-    "sha256": "1b9bd1a7916e8aefb1c53aada14be6ec90f772a769cb62da988da570d575f8b8",
+    "sha256": "3ca53be4fbf0090e777f2ea7e00fa0487d6699f9576dd17c808c070b403ac3b2",
     "version": "3.22.0"
   },
-  "PBIE-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBIE-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.ie",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaIE",
-    "sha256": "fd5525d346723aa0853fcd4a8b876e5db43ca3a049761a7b27894396d7812650",
+    "sha256": "8d07d8856cc49de200fd274ace23b4df8a1b400db5a26b787bdb79052129fe42",
     "version": "3.22.0"
   },
-  "PBIT-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBIT-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.it",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaIT",
-    "sha256": "30ffcd123f9122b919f4619c89e1e03e4e26e8ecf783c6fbbcd10e9259f2ac57",
+    "sha256": "6ebf0b327392adab71af0bb63a9dc16ebc3ec8b4d0de2c79e5cbdd9335314ce6",
     "version": "3.22.0"
   },
-  "PBNL-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBNL-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.nl",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaNL",
-    "sha256": "3ff2df1cdd7669357a5343eb1b68f683923bf97ac324757e5062c08b2e440e88",
+    "sha256": "f3632de6ad57d065823fe8c9185518736c852a0d329c9aa1b8c6ef2ae988e2f9",
     "version": "3.22.0"
   },
-  "PBUK-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBUK-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.uk",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaUK",
-    "sha256": "83d5445d2600841345a1377d569db4894b8cc2e2e0b6999239b7411c27e38e78",
+    "sha256": "ac00c0299401f3d306b12fe000b92caf8a7e094be0e524d418c2f37e3f67c9ba",
     "version": "3.22.0"
   },
-  "PBUS-Simulator-arm64.zip": {
-    "app": "PB",
+  "PBUS-Simulator-arm64.app": {
+    "app": "FreePrints Photobooks.app",
     "branch": "PB_3.22.0",
-    "build": "30812",
+    "build": "30867",
     "bundleID": "com.planetart.wrenda.us",
-    "commit": "0c2b03e65ab6427685fcbd8f6d0be9fab15651d2",
+    "checkout": "PB",
+    "commit": "14f67650eab530e539aad38f8a8733c1d941476c",
     "scheme": "WrendaUS",
-    "sha256": "5abd84d2fabcf70984752434dfcbec9f032332ef990173a36c44960d952cb20a",
+    "sha256": "f451630298264928568ed2cb65aa9f45f115ba6be217c910593e99dda0081db3",
     "version": "3.22.0"
   },
-  "PC-Simulator-arm64.zip": {
-    "app": "PC",
+  "PC-Simulator-arm64.app": {
+    "app": "Personal Creations.app",
     "branch": "release/10.26_pc",
     "build": "5212",
     "bundleID": "com.planetart.personalcreations",
+    "checkout": "PC",
     "commit": "d70b6516adb1f874f01b44b3499c791a02570fcd",
     "scheme": "PersonalCreations",
-    "sha256": "8bfb7c8c136c7b32e327c4bfc01d795ed94ba6fc2910a2d2d78c2407772b4900",
+    "sha256": "d4050ea3794355398140aecc4ca32b4ba235e7d90dc8138ab7968b68bc8a33e1",
     "version": "10.25.0"
   },
-  "PG-Simulator-arm64.zip": {
-    "app": "PG",
+  "PG-Simulator-arm64.app": {
+    "app": "Postagram.app",
     "branch": "70.20_cards",
     "build": "9003",
     "bundleID": "com.sincerely.postagram",
-    "commit": "d6942b063e5572050bc10450cea6b1f9118535ca",
+    "checkout": "PG",
+    "commit": "b7dc86fadf38ee25ccaf13d0678753827cbe1899",
     "scheme": "Postagram Release",
-    "sha256": "4d751de2a8549f2a31ca2627c08cf39759edeaf2eb1b7ad29707045cbbfea5d8",
+    "sha256": "0e7f3933a866c5a82fa194df2fc5012e04e114b1e52db71bf42b34e5ae4b9883",
     "version": "70.20.0"
   },
-  "PT-Simulator-arm64.zip": {
-    "app": "PT",
+  "PT-Simulator-arm64.app": {
+    "app": "FreePrints Photo Tiles.app",
     "branch": "PT_7.68",
-    "build": "16168",
+    "build": "16171",
     "bundleID": "com.planetart.fptiles.ww",
-    "commit": "e2a5c5bbbcf545c5b4dd6d905c83882af9bf8f7a",
+    "checkout": "PT",
+    "commit": "2278e4442d641af32fd12a6cc18000f5f1e4fac8",
     "scheme": "fpus",
-    "sha256": "f9e108a32a0bdfde5c4454ae89c5b894e87f397d0dbd0c1650cd8bd25d1e646a",
+    "sha256": "fd3d96e4acae9cf85daf1ee066571e610505bc82a22c6db8f72eb59af6626fe1",
     "version": "7.68.0"
   },
-  "STI-Simulator-arm64.zip": {
-    "app": "STI",
+  "STI-Simulator-arm64.app": {
+    "app": "Simply to Impress.app",
     "branch": "release/1.24_sti",
     "build": "2964",
     "bundleID": "com.planetart.simplytoimpress",
+    "checkout": "STI",
     "commit": "f9bd349739d5f27794c8a83c93c93c7c0cf745c3",
     "scheme": "SimplyToImpress",
-    "sha256": "da35ced2a5d5d5f222744798a12d483cddd31a7ea70d97be6838d45f8cdc4743",
+    "sha256": "87968385d6a24934343026d3ffd0d12c528f2302424c0c669a5892a7e851f817",
     "version": "1.24.0"
   }
 }

@@ -105,6 +105,10 @@ For the count-based apps, the helper sets and reads back `CFBundleVersion` in th
 
 ## Updating the job
 
+Each scheduled refresh first copies the published index from `/Volumes/AIShareDataPub/SimulatorBuilds/versions.json` to [versions.json](versions.json) when the contents differ. This one-way sync runs even when Jenkins is busy or release settings are unchanged. The task checks coverage for all configured schemes, replaces the local file atomically and verifies the copy. If the share is unavailable or the index is incomplete or changing, it retains the last good copy and retries at the next refresh. The local snapshot can lag between refreshes.
+
+After verification, the task commits and pushes its changes to `origin/master` in `MichaelLedger/Shell-Collection`, including index-only updates. It limits commits to `versions.json`, `config.xml` and `README.md` in this directory. It skips empty commits, preserves unrelated edits and reports Git conflicts without force-pushing.
+
 A device-only Codex automation, **Refresh iOS simulator releases and SDK mappings**, runs daily at 10:30 and 16:30 Shanghai time. It checks the release jobs on [CI 6](http://10.4.2.6:8080/) and [CI 8](http://10.4.2.8:8080/), Git branch tips, [MyDealsSDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1348698530/iOS+MydealsSDK+Branch+mapping) and [Gift SDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1813610638/iOS+Gift+SDK+Mapping). The Mac needs network access and signed-in sessions. The automation updates verified profiles in Jenkins, `config.xml` and this table. It defers changes when Jenkins is busy and flags ambiguous mappings. Jenkins schedules the builds independently.
 
 Update the profiles, default plan and supported schemes together in `config.xml`. Check the release Fastfile before changing `BUILD_OFFSETS`. With the job idle, copy both verified Python helpers into the CI workspace and apply the corresponding Jenkins settings and shell command. Editing local files alone does not deploy them. Run a subset, compare the console count with the packaged plists and SMB index, then confirm the saved default plan and timer.
