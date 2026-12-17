@@ -14,18 +14,18 @@
       <parameterDefinitions>
         <hudson.model.TextParameterDefinition>
           <name>BUILD_PLAN</name>
-          <defaultValue>FC=FreePrints Cards Release
-Ink=Ink Release
-GC=fpus
-PA=paus
-STI=SimplyToImpress
+          <defaultValue>FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
+PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL
+PC=PersonalCreations
+FC=FreePrints Cards Release
 PT=fpus,easytiles
 FPG=FPGifts
-PC=PersonalCreations
+PA=paus
+STI=SimplyToImpress
+Ink=Ink Release
 GA=Gifts
-PG=Postagram Release
-FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
-PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL</defaultValue>
+GC=fpus
+PG=Postagram Release</defaultValue>
           <description>Keep one line per app. Remove apps or schemes to build a subset. The default covers all 12 apps and 29 schemes.</description>
         </hudson.model.TextParameterDefinition>
       </parameterDefinitions>
@@ -52,11 +52,12 @@ export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 export GIT_TERMINAL_PROMPT=0
 df -h . "$HOME"
 xcodebuild -version
-/usr/bin/python3 -u - <<'PY' | awk '/^(Preparing |Saved |Clearing |Publishing |Published |Building |Packaged |FAILED |Finished |Resolved |[A-Z]+[ _]|release\/|\*\*|error:|fatal:)|: error: / {print; fflush()}'
-import errno, hashlib, json, os, platform, plistlib, shutil, subprocess, sys, time, zipfile
+/usr/bin/python3 -u - <<'PY' | awk '/^(Preparing |Skipping |Saved |Clearing |Publishing |Published |Building |Packaged |FAILED |Finished |Resolved |[A-Z]+[ _]|release\/|\*\*|error:|fatal:)|: error: / {print; fflush()}'
+import errno, json, os, platform, plistlib, shutil, stat, subprocess, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from build_simulator import parse_plan, prepare, build, git, release_build_number
+from publish_bundle import stage_bundle, install_bundle
+from build_simulator import parse_plan, prepare, build, git, release_build_number, build_fingerprint
 
 def profile(branch, project, pins):
     return dict(MAIN_BRANCH=branch,
@@ -82,73 +83,123 @@ apps = {
                   {"PhotoBooks/MyDealsSDK": "MD_4.22.2", "PhotoBooks/PBSubmodule": "MPB_3.22.0"}),
     "PT": profile("PT_7.68", "PhotoTiles/FPTiles.xcodeproj",
                   {"PhotoTiles/MyDealsSDK": "MD_4.21.4"}),
-    "FPG": profile("release/72.26_gifts", "Synergy.xcodeproj",
-                   {"GiftsEverywhereSDK": "FG_8.15.8", "MyDealsSDK": "MD_4.23.8"}),
+    "FPG": profile("release/72.27_gifts", "Synergy.xcodeproj",
+                   {"GiftsEverywhereSDK": "FG_8.16.8", "MyDealsSDK": "MD_4.25.8"}),
     "PC": profile("release/10.26_pc", "Synergy.xcodeproj",
                   {"GiftsEverywhereSDK": "FG_8.16.10", "MyDealsSDK": "MD_4.23.10"}),
 }
 share = Path("/Volumes/AIShareDataPub/SimulatorBuilds")
+SMB_RETRY_SECONDS = 10
+SMB_APP_TIMEOUT_SECONDS = 60
+SMB_INDEX_TIMEOUT_SECONDS = 20
 
 def mounted():
     mounts = subprocess.check_output(["/sbin/mount"], text=True)
     return any(line.split(" on ")[0].split("@")[-1].lstrip("/") == "10.4.0.16/AIShareDataPub"
                and " on /Volumes/AIShareDataPub (smbfs" in line for line in mounts.splitlines())
 
-def digest(path):
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(4 * 1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def package_name(app, scheme):
+    label = {"FP": scheme.upper(), "PB": "PB" + scheme[-2:],
+             "PT": "PT" if scheme == "fpus" else "ET"}.get(app, app.upper())
+    return f"{label}-Simulator-{platform.machine()}.app"
 
-def replace_on_share(source, target):
-    for attempt in range(13):
-        try:
-            source.replace(target)
-            return
-        except OSError as exc:
-            if exc.errno != errno.EBUSY or attempt == 12:
-                raise
-            print("WARNING SMB file busy, retrying in 10 seconds", target.name)
-            time.sleep(10)
+def load_records(path):
+    try:
+        records = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(records, dict):
+        raise ValueError(f"Invalid records in {path}")
+    return records
+
+def require_share():
+    if not mounted() or share.is_symlink() or not share.is_dir():
+        raise OSError("Simulator share unavailable")
+
+def unchanged(app, scheme, revision, number):
+    name = package_name(app, scheme)
+    entry = previous.get(name)
+    expected = dict(checkout=app, scheme=scheme, branch=apps[app]["MAIN_BRANCH"], commit=revision)
+    if not isinstance(entry, dict) or any(entry.get(k) != v for k, v in expected.items()):
+        return False
+    if not entry.get("version") or not entry.get("build"):
+        return False
+    if number is not None and entry["build"] != number:
+        return False
+    if fingerprints.get(name) != build_fingerprint(apps[app], entry, number, xcode):
+        return False
+    try:
+        return stat.S_ISDIR((share / name).lstat().st_mode)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        print("WARNING SMB package unavailable", name, exc)
+        return False
 
 def publish(archive, app, scheme, branch, revision):
     print("Publishing", app, scheme)
-    if not mounted() or share.is_symlink() or not share.is_dir():
-        raise OSError("Expected smb://10.4.0.16/AIShareDataPub/SimulatorBuilds")
-    label = {"FP": scheme.upper(), "PB": "PB" + scheme[-2:],
-             "PT": "PT" if scheme == "fpus" else "ET"}.get(app, app.upper())
-    name = f"{label}-Simulator-{platform.machine()}.zip"
+    require_share()
+    name = package_name(app, scheme)
     with zipfile.ZipFile(archive) as z:
-        if z.testzip():
-            raise ValueError("Corrupt simulator ZIP")
         plist, = [n for n in z.namelist() if n.count("/") == 1 and n.endswith(".app/Info.plist")]
         info = plistlib.loads(z.read(plist))
     if info["DTPlatformName"] != "iphonesimulator":
         raise ValueError("Unexpected platform")
-    index = share / "versions.json"
-    versions = json.loads(index.read_text()) if index.exists() else {}
-    checksum = digest(archive)
-    versions[name] = dict(app=app, scheme=scheme, branch=branch, commit=revision,
-                          version=info["CFBundleShortVersionString"], build=info["CFBundleVersion"],
-                          bundleID=info["CFBundleIdentifier"], sha256=checksum)
-    temp = share / ("." + name + ".partial")
+    entry = dict(checkout=app, app=plist.split("/")[0], scheme=scheme, branch=branch, commit=revision,
+                 version=info["CFBundleShortVersionString"], build=info["CFBundleVersion"],
+                 bundleID=info["CFBundleIdentifier"])
+    temp, entry["sha256"] = stage_bundle(archive, share / name)
+    pending[name] = (entry, temp)
+    flush_pending()
+
+# Only the single uploader touches these until it has shut down.
+pending = {}
+replaced = {}
+
+def flush_pending():
+    require_share()
+    for name, (entry, temp) in list(pending.items()):
+        try:
+            install_bundle(temp, share / name)
+            replaced[name] = entry
+            del pending[name]
+            print("Published", name, entry["version"], entry["commit"][:10])
+        except (OSError, ValueError) as exc:
+            print("WARNING SMB app deferred", name, exc)
+
+def save_index():
+    # Merge only confirmed replacements, even if another scheme failed.
+    require_share()
+    versions = previous.copy()
+    versions.update(load_records(index))
+    versions.update(replaced)
     metadata = share / ".versions.json.partial"
+    metadata.unlink(missing_ok=True)
     try:
-        temp.unlink(missing_ok=True)
-        metadata.unlink(missing_ok=True)
-        with temp.open("xb") as out, archive.open("rb") as src:
-            shutil.copyfileobj(src, out, 4 * 1024 * 1024)
-        if digest(temp) != checksum:
-            raise OSError("SMB checksum mismatch")
         with metadata.open("x") as out:
             json.dump(versions, out, indent=2, sort_keys=True)
-        replace_on_share(temp, share / name)
-        replace_on_share(metadata, index)
+        if load_records(metadata) != versions:
+            raise ValueError("SMB index verification failed")
+        deadline = time.monotonic() + SMB_INDEX_TIMEOUT_SECONDS
+        while True:
+            try:
+                metadata.replace(index)
+                break
+            except OSError as exc:
+                remaining = deadline - time.monotonic()
+                if exc.errno != errno.EBUSY or remaining <= 0:
+                    raise
+                print("WARNING SMB index busy, retrying rename", exc)
+                time.sleep(min(SMB_RETRY_SECONDS, remaining))
     finally:
-        temp.unlink(missing_ok=True)
         metadata.unlink(missing_ok=True)
-    print("Published", name, versions[name]["version"], revision[:10])
+    print("Saved versions.json", len(replaced), "replacements")
+    for name, entry in replaced.items():
+        app = entry["checkout"]
+        fingerprints[name] = build_fingerprint(apps[app], entry, numbers[app], xcode)
+    temp = cache.with_suffix(".tmp")
+    temp.write_text(json.dumps(fingerprints, sort_keys=True, indent=2))
+    temp.replace(cache)
 
 def build_scheme(project, scheme, output, archive, number):
     try:
@@ -179,21 +230,33 @@ def clear_cache(directory):
 
 workspace = Path.cwd()
 plan = parse_plan(os.environ["BUILD_PLAN"], apps)
-supported = parse_plan("""FC=FreePrints Cards Release
-Ink=Ink Release
-GC=fpus
-PA=paus
-STI=SimplyToImpress
+supported = parse_plan("""FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
+PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL
+PC=PersonalCreations
+FC=FreePrints Cards Release
 PT=fpus,easytiles
 FPG=FPGifts
-PC=PersonalCreations
+PA=paus
+STI=SimplyToImpress
+Ink=Ink Release
 GA=Gifts
-PG=Postagram Release
-FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
-PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL""", apps)
+GC=fpus
+PG=Postagram Release""", apps)
 for app, schemes in plan.items():
     if not set(schemes).issubset(supported[app]):
         sys.exit(f"Unsupported scheme in {app}: {schemes}")
+require_share()
+index = share / "versions.json"
+previous = load_records(index)
+cache = workspace / "build/simulator-inputs.json"
+try:
+    fingerprints = load_records(cache)
+except (OSError, ValueError) as exc:
+    print("WARNING Ignoring invalid local fingerprints", exc)
+    fingerprints = {}
+xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
+numbers = {}
+skipped = 0
 archives = workspace / "build/simulator"
 archives.mkdir(parents=True, exist_ok=True)
 for old in archives.glob("*.app.zip"):
@@ -219,7 +282,7 @@ for app, schemes in plan.items():
         config = dict(apps[app], PROJECT_PATH=str(root / apps[app]["PROJECT_PATH"]))
         project = prepare(workspace, app, config, schemes)
         revision = git(root, "rev-parse", "HEAD")
-        number = release_build_number(root, app)
+        number = numbers[app] = release_build_number(root, app)
     except (SystemExit, OSError, subprocess.CalledProcessError) as exc:
         print("FAILED checkout", app, exc)
         failed.append(app)
@@ -227,6 +290,10 @@ for app, schemes in plan.items():
     output = workspace / "build" / app
     clear_cache(output / "DerivedData")
     for scheme in schemes:
+        if unchanged(app, scheme, revision, number):
+            print("Skipping", app, scheme, "matching build and existing app directory", revision[:10])
+            skipped += 1
+            continue
         print("Building", app, scheme)
         archive = archives / f"{app}-{scheme}-{platform.machine()}.app.zip"
         try:
@@ -245,7 +312,33 @@ for item, result in uploads.items():
     except Exception as exc:
         print("FAILED publish", item, exc)
         failed.append(item)
-print("Finished", len(list(archives.glob("*.app.zip"))), "archives. Failures", failed)
+deadline = time.monotonic() + SMB_APP_TIMEOUT_SECONDS
+while pending:
+    try:
+        flush_pending()
+    except OSError as exc:
+        print("WARNING SMB retry deferred", exc)
+    remaining = deadline - time.monotonic()
+    if not pending or remaining <= 0:
+        break
+    time.sleep(min(SMB_RETRY_SECONDS, remaining))
+if pending:
+    for name, (entry, _) in pending.items():
+        print("FAILED publish", name, "app still pending")
+        failed.append(f"{entry['checkout']}/{entry['scheme']}")
+    if mounted() and not share.is_symlink():
+        for name, (_, temp) in pending.items():
+            try:
+                shutil.rmtree(temp.parent)
+            except OSError as exc:
+                print("WARNING SMB cleanup", name, exc)
+if replaced:
+    try:
+        save_index()
+    except (OSError, ValueError) as exc:
+        print("FAILED publish index or cache", list(replaced), exc)
+        failed.append("versions.json or local fingerprints")
+print("Finished", len(list(archives.glob("*.app.zip"))), "archives,", skipped, "skipped. Failures", failed)
 raise SystemExit(bool(failed))
 PY]]></command>
     </hudson.tasks.Shell>
@@ -253,7 +346,7 @@ PY]]></command>
   <publishers>
     <hudson.tasks.ArtifactArchiver>
       <artifacts>build/simulator/*.app.zip</artifacts>
-      <allowEmptyArchive>false</allowEmptyArchive>
+      <allowEmptyArchive>true</allowEmptyArchive>
       <onlyIfSuccessful>true</onlyIfSuccessful>
       <followSymlinks>false</followSymlinks>
     </hudson.tasks.ArtifactArchiver>

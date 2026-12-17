@@ -1,6 +1,6 @@
 # iOS Simulator builds in Jenkins
 
-[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) builds 29 simulator packages from 12 existing Git checkouts. It runs daily at **12:00 noon and 18:00 China Standard Time**. Each successful package is published to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) as soon as it is ready.
+[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) checks 29 schemes from 12 Git checkouts daily at **12:00 noon and 18:00 China Standard Time**. It rebuilds changed or missing packages, publishes extracted `.app` bundles to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) and updates the shared index once at the end.
 
 ## Run all apps or a subset
 
@@ -12,21 +12,25 @@ PB=WrendaCA
 PT=easytiles
 ```
 
+Jenkins processes the plan from top to bottom. The default puts frequently updated apps first. Manual runs follow the order you enter. All regions of each checkout stay together.
+
+The release and SDK refresh task recalculates the default order from `~/Documents/Corporation/PlanetArt Mobile Master Roadmap.xlsx` on every run, even when branches and pins stay the same. It uses the latest calendar year with released iOS builds through today. It counts each iOS build number once per app across regions, maps FPA to PA, and combines PT and EasyTiles. Higher counts go first. Ties keep their current Jenkins order. If the roadmap is missing, outdated or unclear, the task keeps the existing order and continues checking branches and SDK mappings.
+
 The default plan is also the list of supported schemes.
 
 ```text
-FC=FreePrints Cards Release
-Ink=Ink Release
-GC=fpus
-PA=paus
-STI=SimplyToImpress
-PT=fpus,easytiles
-FPG=FPGifts
-PC=PersonalCreations
-GA=Gifts
-PG=Postagram Release
 FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
 PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL
+PC=PersonalCreations
+FC=FreePrints Cards Release
+PT=fpus,easytiles
+FPG=FPGifts
+PA=paus
+STI=SimplyToImpress
+Ink=Ink Release
+GA=Gifts
+GC=fpus
+PG=Postagram Release
 ```
 
 GA and PG each use one release scheme for all regions. The shared projects also contain other apps, extensions and a Postagram beta scheme.
@@ -34,7 +38,7 @@ GA and PG each use one release scheme for all regions. The shared projects also 
 ## Job configuration
 
 - [Configure the freestyle job](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/configure) using [config.xml](config.xml) as the reference. The job uses no Jenkins SCM checkout and allows one run at a time.
-- The CI workspace is `/Volumes/ExDisk/Jenkins-workspace/FP_iOS_Simulator`. Put [build_simulator.py](build_simulator.py) at its root beside the twelve checkout directories. The CI account needs Git access, Git LFS, Xcode at `/Applications/Xcode.app`, Python 3, and write access to the mounted share.
+- The CI workspace is `/Volumes/ExDisk/Jenkins-workspace/FP_iOS_Simulator`. Put [build_simulator.py](build_simulator.py) and [publish_bundle.py](publish_bundle.py) at its root beside the twelve checkout directories. The CI account needs Git access, Git LFS, Xcode at `/Applications/Xcode.app`, Python 3, and write access to the mounted share.
 - **Build periodically** uses the following two lines. Manual builds do not change this schedule.
 
 ```text
@@ -55,7 +59,7 @@ Paths are relative to each checkout. Each run fetches the latest commit on the c
 | PA | PA_2.14 | PhotoArts/PhotoArts.xcodeproj | PhotoArts/MyDealsSDK → MD_4.22.3 |
 | GA | release/5.11_gift | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.12, MyDealsSDK → MD_4.23.12 |
 | FC, Ink, PG | 70.20_cards | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.16, MyDealsSDK → MD_4.22.16 |
-| FPG | release/72.26_gifts | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.8, MyDealsSDK → MD_4.23.8 |
+| FPG | release/72.27_gifts | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.16.8, MyDealsSDK → MD_4.25.8 |
 | PC | release/10.26_pc | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.16.10, MyDealsSDK → MD_4.23.10 |
 | STI | release/1.24_sti | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.14, MyDealsSDK → MD_4.23.14 |
 
@@ -63,8 +67,12 @@ Paths are relative to each checkout. Each run fetches the latest commit on the c
 
 1. The **Execute shell** command in `config.xml` validates the plan, checks for tracked changes, checks out the configured remote tip in detached HEAD mode, updates submodules, and pulls LFS files. The job reuses `$WORKSPACE/<app>`.
 2. `build_simulator.py` verifies the app revision, shared schemes and every submodule. If an SDK branch tip differs from the app's pin, Jenkins logs a `WARNING` with both commits and builds with the pinned commit. A missing submodule or a checkout at the wrong commit still stops that app.
-3. Xcode builds Debug for the generic iOS Simulator using the Mac's native architecture, default simulator signing and pinned Swift packages. The job retries a missing nested H3 checkout only after checking its pinned revision. It does not boot a simulator.
-4. The helper checks the simulator product and executable, applies the build-number rules below, and packages the app with `ditto`. A single uploader publishes completed ZIPs while the next scheme builds.
+3. Before starting Xcode, Jenkins compares the published record in `versions.json`, including version and build number, with the cached fingerprint in `build/simulator-inputs.json`. For commit-count apps it also checks the calculated build number. If the inputs match, Jenkins checks only that the SMB `.app` path is a directory and not a symbolic link. A match logs `Skipping` and avoids reading the bundle, compiling, packaging and uploading. A missing cache or directory triggers a rebuild.
+   This check trusts the index and cannot detect damage inside an existing directory. New uploads and local installs still verify the full contents. To force a repair, remove the affected filename's entry from the CI fingerprint cache while Jenkins is idle and rerun that scheme.
+4. The cache binds each verified index entry to the release profile, calculated build number, Xcode version, architecture and helper contents. The Git commit covers the source, pinned submodules and tracked Swift package lockfile. A new commit can invalidate every selected region of that app. A moving SDK tip alone does not invalidate the cache.
+5. Xcode builds Debug for the generic iOS Simulator using the Mac's native architecture, default simulator signing and pinned Swift packages. The job retries a missing nested H3 checkout only after checking its pinned revision. It does not boot a simulator.
+6. Xcode produces a `.app` bundle. The helper checks the product and executable, applies the build-number rules below, verifies signing and creates the ZIP with `ditto`. Jenkins keeps ZIPs as local build artifacts. A single uploader copies each ZIP to `SimulatorBuilds/.upload-*/package.zip` while the next scheme builds.
+7. The CI Mac reads the uploaded ZIP back once, verifies its SHA-256 against the original and extracts those verified bytes into the same staging directory on SMB. The Mac uses a temporary local file for the verified readback and closes it after extraction. This adds a ZIP upload and readback to the extracted file transfers. No service runs on the SMB server.
 
 After build-number edits, the helper re-signs extensions first and the app last with an ad hoc signature. Before packaging each scheme it verifies the signatures and checks the launcher's embedded application identifier, app Keychain group and shared `com.planetart.common` group. FreePrints Gifts also requires the UK group. Look for `OK simulator signing and Keychain entitlements` in the console. A failed check leaves that scheme's previous SMB package in place.
 
@@ -86,22 +94,35 @@ For the count-based apps, the helper sets and reads back `CFBundleVersion` in th
 ## Publishing, retention and recovery
 
 - The uploader checks that `/Volumes/AIShareDataPub` is mounted from `10.4.0.16` over SMB. The destination directory `SimulatorBuilds` must already exist.
-- Each app or region has a stable filename such as `FPUS-Simulator-arm64.zip`, `PBCA-Simulator-arm64.zip`, or `ET-Simulator-arm64.zip`. The uploader checks ZIP integrity and platform, verifies the temporary SMB copy by SHA-256, then replaces the package and its index in sequence.
-- If SMB reports a busy ZIP or index, the uploader retries that rename every 10 seconds for up to two minutes. Close previews and extract a local copy to avoid holding the shared ZIP open.
-- The share's `versions.json` records the app, scheme, branch, commit, version, build, bundle ID and SHA-256 per filename. Any local copy is a snapshot. Partial runs preserve other entries. An interrupted update between the two replacements can leave a mismatch. Rerun the affected scheme to repair it.
-- Jenkins clears old workspace ZIPs at run start, DerivedData after each scheme, and SourcePackages after each app. It archives `build/simulator/*.app.zip` for successful jobs only and keeps up to five builds for five days with one artifact set. Local `build/` is ignored, disposable output. Keep the CI checkouts and helper outside that folder.
+- The share uses stable names such as `FPUS-Simulator-arm64.app`, `PBCA-Simulator-arm64.app` and `ET-Simulator-arm64.app`. Only the outer directory is renamed. The executable, bundle ID and signed contents retain their original names and values. Copy the app to your Mac before installing it in Simulator. No extraction is necessary.
+- Keep [install.py](install.py) beside `versions.json` on the share. Run `python3 install.py` to list the package codes. With one simulator booted, `python3 install.py fpus pbus` copies both bundles to local temporary storage, validates their hashes and bundle IDs, installs them and cleans up the local copies. Use `--device UDID` to choose a simulator.
+- The uploader checks the staged bundle against the archive contents and verifies signatures on the app and extensions. It renames the previous app to a hidden backup, moves the staged app into place and removes the backup. The app may briefly be absent between renames. If the move fails, the uploader attempts to restore the previous app.
+- The temporary SMB ZIP stays in staging during busy retries and is deleted after the app moves into place. Failed uploads and exhausted retries discard their staging directories. The original CI ZIP remains available until the next run. A busy replacement keeps its previous index entry. The uploader retries pending work with each new package and every 10 seconds for up to 60 seconds after uploads finish. All pending apps share that final window.
+- After all attempts, Jenkins merges only verified replacements into `versions.json`. Failed, skipped and unselected schemes keep their entries. No replacements means no index write. A busy index rename retries every 10 seconds for up to 20 seconds. The CI cache updates only after the index is saved. Neither retry window interrupts a blocked SMB operation.
+- Index keys are the published filenames, such as `FPUS-Simulator-arm64.app`. The `app` field records the original filename, such as `FreePrints.app`. The `checkout` field identifies the source directory, such as `FP`. The `sha256` field hashes the compact JSON array of sorted pairs of NFC-normalized relative file paths and file SHA-256 values. Finder's `.DS_Store` and AppleDouble `._*` files are ignored. During a run, a newly published app can temporarily have an older index entry. Wait for `Saved versions.json` before comparing hashes.
+- Jenkins clears old workspace ZIPs at run start, DerivedData after each scheme and SourcePackages after each app. Only newly built ZIPs are archived for successful jobs. An unchanged run can succeed with no artifacts. Jenkins retains up to five builds for five days with one artifact set. Preserve the small CI fingerprint file to avoid unnecessary rebuilds.
 - Look for `FAILED checkout`, `FAILED build`, or `FAILED publish` in the console. Check tracked changes, full Git history, SDK pins, Xcode or the SMB mount as appropriate. Successful uploads can remain on SMB even if a later scheme fails. Retry only failed schemes.
 
 ## Updating the job
 
 A device-only Codex automation, **Refresh iOS simulator releases and SDK mappings**, runs daily at 10:30 and 16:30 Shanghai time. It checks the release jobs on [CI 6](http://10.4.2.6:8080/) and [CI 8](http://10.4.2.8:8080/), Git branch tips, [MyDealsSDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1348698530/iOS+MydealsSDK+Branch+mapping) and [Gift SDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1813610638/iOS+Gift+SDK+Mapping). The Mac needs network access and signed-in sessions. The automation updates verified profiles in Jenkins, `config.xml` and this table. It defers changes when Jenkins is busy and flags ambiguous mappings. Jenkins schedules the builds independently.
 
-Update the profiles, default plan and supported schemes together in `config.xml`. Check the release Fastfile before changing `BUILD_OFFSETS`. With the job idle, copy the verified helper into the CI workspace and apply the corresponding Jenkins settings and shell command. Editing local files alone does not deploy them. Run a subset, compare the console count with the packaged plists and SMB index, then confirm the saved default plan and timer.
+Update the profiles, default plan and supported schemes together in `config.xml`. Check the release Fastfile before changing `BUILD_OFFSETS`. With the job idle, copy both verified Python helpers into the CI workspace and apply the corresponding Jenkins settings and shell command. Editing local files alone does not deploy them. Run a subset, compare the console count with the packaged plists and SMB index, then confirm the saved default plan and timer.
 
-To check an FP US package on a Mac with the share mounted, run the following commands and compare the outputs with its entry in `versions.json`.
+Run `python3 -B -m unittest -v test_incremental` to test the Jenkins script against temporary files and simulated locks without building apps or accessing SMB.
+
+To compare the FP US app with the index from this directory, run the following with the share mounted.
 
 ```sh
-cd /Volumes/AIShareDataPub/SimulatorBuilds
-shasum -a 256 FPUS-Simulator-arm64.zip
-unzip -p FPUS-Simulator-arm64.zip '*.app/Info.plist' | plutil -extract CFBundleVersion raw -o - -
+python3 -B - <<'PY'
+from pathlib import Path
+import json
+from publish_bundle import bundle_digest, verify_signature
+share = Path("/Volumes/AIShareDataPub/SimulatorBuilds")
+app = share / "FPUS-Simulator-arm64.app"
+entry = json.loads((share / "versions.json").read_text())[app.name]
+verify_signature(app)
+assert bundle_digest(app) == entry["sha256"]
+print(entry["version"], entry["build"])
+PY
 ```

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build one or more regional iOS apps from Jenkins or local checkouts."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,15 @@ def release_build_number(root, app):
         sys.exit(f"Invalid {app} build number from {count} commits")
     print(f"{app} build {number} from {count} commits")
     return str(number)
+
+
+def build_fingerprint(profile, entry, number, xcode):
+    """Bind a verified ZIP record to its source, build settings and toolchain."""
+    # The Git commit in entry includes the pinned gitlinks and Package.resolved.
+    # A moving SDK branch tip is diagnostic only.
+    inputs = [profile, entry, number, xcode, platform.machine(),
+              hashlib.sha256(Path(__file__).read_bytes()).hexdigest()]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
 def verify_keychain(executable, bundle_id):
