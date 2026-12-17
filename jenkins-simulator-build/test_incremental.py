@@ -166,12 +166,14 @@ class PublishingTest(unittest.TestCase):
     def test_toolchain_change_and_failed_index(self):
         self.run_plan()
         before = self.index.read_bytes()
+        backup = self.share / ("." + self.target("fpuk").name + ".previous")
         self.xcode = "Xcode B"
         self.lock_index = 100
         self.run_plan("fpuk", failure=True)
         self.assertEqual(self.sleeps, [10] * 2)
         self.assertEqual(self.built, ["fpuk"])
         self.assertEqual(self.index.read_bytes(), before)
+        self.assertTrue((backup / "Info.plist").is_file())
         journal = self.root / "build/simulator-index-pending.json"
         self.assertTrue(journal.is_file())
         self.lock_index = 0
@@ -179,6 +181,64 @@ class PublishingTest(unittest.TestCase):
         self.assertEqual(self.writes, [self.index])
         self.assertEqual(self.built, [])
         self.assertFalse(journal.exists())
+        self.assertFalse(backup.exists())
+
+    def test_cleanup_waits_for_index_and_cache_and_retries_busy_backup(self):
+        self.run_plan("fpus")
+        self.commit = "b" * 40
+        live = self.target("fpus")
+        backup = self.share / ("." + live.name + ".previous")
+        delete = bundles.shutil.rmtree
+        attempts = []
+
+        def busy_once(path, *args, **kwargs):
+            if path == backup:
+                attempts.append(path)
+                self.assertEqual(json.loads(self.index.read_text())[live.name]["commit"], self.commit)
+                self.assertTrue((self.root / "build/simulator-inputs.json").is_file())
+                self.assertFalse((self.root / "build/simulator-index-pending.json").exists())
+                if len(attempts) == 1:
+                    raise OSError(errno.EBUSY, "busy backup")
+            return delete(path, *args, **kwargs)
+
+        with patch.object(bundles.shutil, "rmtree", busy_once):
+            self.run_plan("fpus")
+        self.assertEqual(attempts, [backup, backup])
+        self.assertEqual(self.sleeps, [2])
+        self.assertTrue(live.is_dir())
+        self.assertFalse(backup.exists())
+
+    def test_idle_cleanup_only_removes_known_verified_backups(self):
+        self.run_plan()
+        us, uk = self.target("fpus"), self.target("fpuk")
+        backup = self.share / ("." + us.name + ".previous")
+        unrelated = self.share / ".other.app.previous"
+        link = self.share / ("." + uk.name + ".previous")
+        backup.mkdir()
+        unrelated.mkdir()
+        link.symlink_to(unrelated, target_is_directory=True)
+        original = (us / "Test").read_bytes()
+        (us / "Test").write_bytes(b"changed")
+        self.run_plan()
+        self.assertTrue(backup.exists())
+        (us / "Test").write_bytes(original)
+        self.run_plan()
+        self.assertFalse(backup.exists())
+        self.assertTrue(unrelated.is_dir())
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((self.built, self.writes), ([], []))
+
+    def test_locked_backup_is_retried_on_unchanged_run(self):
+        self.run_plan("fpus")
+        self.commit = "b" * 40
+        backup = self.share / ("." + self.target("fpus").name + ".previous")
+        with patch.object(bundles.shutil, "rmtree", side_effect=OSError(errno.EBUSY, "busy")):
+            self.run_plan("fpus")
+        self.assertEqual(self.sleeps, [2, 5])
+        self.assertTrue(backup.exists())
+        self.run_plan("fpus")
+        self.assertFalse(backup.exists())
+        self.assertEqual((self.built, self.writes), ([], []))
 
     def test_cache_failure_recovers_without_second_index_write(self):
         cache = self.root / "build/simulator-inputs.json"

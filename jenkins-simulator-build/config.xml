@@ -56,7 +56,7 @@ xcodebuild -version
 import errno, json, os, platform, plistlib, shutil, stat, subprocess, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from publish_bundle import stage_bundle, install_bundle, bundle_digest
+from publish_bundle import stage_bundle, install_bundle, bundle_digest, clear_previous
 from build_simulator import parse_plan, prepare, build, git, release_build_number, build_fingerprint
 
 def profile(branch, project, pins):
@@ -172,6 +172,17 @@ def save_local(path, data):
     temp.write_text(json.dumps(data, sort_keys=True, indent=2))
     temp.replace(path)
 
+def clean_backups(records, verified=False):
+    def clean(name):
+        try:
+            clear_previous(share / name, records[name], verified)
+        except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException) as exc:
+            print("WARNING SMB backup cleanup deferred", name, exc)
+
+    names = {package_name(app, scheme) for app, schemes in supported.items() for scheme in schemes}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(clean, names.intersection(records)))
+
 def save_index():
     # Retain the original build inputs if SMB or the local cache fails.
     updates = {}
@@ -206,7 +217,10 @@ def finish_index(batch, recovering=False):
     print("Saved versions.json", len(entries), "confirmed replacements")
     fingerprints.update(batch["inputs"])
     save_local(cache, fingerprints)
+    if load_records(cache) != fingerprints:
+        raise ValueError("Local fingerprint verification failed")
     journal.unlink()
+    clean_backups(entries, verified=True)
 
 def replace_index(versions, current):
     metadata = share / ".versions.json.partial"
@@ -288,7 +302,10 @@ except (OSError, ValueError) as exc:
 if journal.exists():
     print("Preparing recovery of", journal)
     finish_index(load_records(journal), recovering=True)
-previous = load_records(index)
+    previous = load_records(index)
+else:
+    previous = load_records(index)
+    clean_backups(previous)
 xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
 numbers = {}
 skipped = 0

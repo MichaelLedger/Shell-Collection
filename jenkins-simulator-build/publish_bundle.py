@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unicodedata
 import zipfile
 
@@ -152,7 +153,7 @@ def install_bundle(app, target):
         if not target.exists():
             backup.rename(target)
         else:
-            shutil.rmtree(backup)
+            raise ValueError(f"Previous backup still pending for {target.name}")
     if target.exists():
         if not target.is_dir():
             raise ValueError(f"Expected app directory {target}")
@@ -168,8 +169,32 @@ def install_bundle(app, target):
         app.parent.rmdir()
     except OSError as exc:
         print("WARNING SMB ZIP cleanup", target.name, exc)
-    try:
-        if backup.exists():
+
+
+def clear_previous(target, entry, verified=False):
+    """Discard a rollback directory only after the replacement is indexed."""
+    backup = target.with_name("." + target.name + ".previous")
+    if not backup.exists():
+        return
+    if backup.is_symlink() or not backup.is_dir() or target.is_symlink() or not target.is_dir():
+        raise ValueError(f"Unsafe cleanup paths for {target.name}")
+    # A leftover from another run needs a fresh check. New and recovered
+    # replacements already passed a full digest check in this run.
+    if not verified and bundle_digest(target) != entry["sha256"]:
+        raise ValueError(f"Unverified replacement for {target.name}")
+    identity = target.stat(), backup.stat()
+    delays = (0, 2, 5)
+    for attempt, delay in enumerate(delays, 1):
+        if delay:
+            time.sleep(delay)
+        if not all(os.path.samestat(path.lstat(), saved)
+                   for path, saved in zip((target, backup), identity)):
+            raise ValueError(f"Cleanup paths changed for {target.name}")
+        try:
             shutil.rmtree(backup)
-    except OSError as exc:
-        print("WARNING SMB bundle cleanup", target.name, exc)
+            print("Clearing SMB backup succeeded", backup.name)
+            return
+        except OSError as exc:
+            if attempt == len(delays):
+                raise
+            print("WARNING SMB backup cleanup retry", backup.name, exc)
