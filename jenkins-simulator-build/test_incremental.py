@@ -116,7 +116,8 @@ class PublishingTest(unittest.TestCase):
         self.assertEqual((self.built, self.writes), ([], []))
         us.rename(self.root / "removed.app")
         self.run_plan()
-        self.assertEqual(self.writes, [us, self.index])
+        self.assertEqual(self.writes, [us])  # The restored app has identical metadata.
+        self.assertEqual(json.loads(self.index.read_text()), data)
 
     def test_version_or_build_change_invalidates_skip(self):
         self.run_plan("fpus")
@@ -171,9 +172,69 @@ class PublishingTest(unittest.TestCase):
         self.assertEqual(self.sleeps, [10] * 2)
         self.assertEqual(self.built, ["fpuk"])
         self.assertEqual(self.index.read_bytes(), before)
+        journal = self.root / "build/simulator-index-pending.json"
+        self.assertTrue(journal.is_file())
         self.lock_index = 0
         self.run_plan("fpuk")
-        self.assertEqual(self.writes, [self.target("fpuk"), self.index])
+        self.assertEqual(self.writes, [self.index])
+        self.assertEqual(self.built, [])
+        self.assertFalse(journal.exists())
+
+    def test_cache_failure_recovers_without_second_index_write(self):
+        cache = self.root / "build/simulator-inputs.json"
+        cache.parent.mkdir()
+        cache.mkdir()
+        self.run_plan("fpus", failure=True)
+        self.assertEqual(self.writes, [self.target("fpus"), self.index])
+        cache.rmdir()
+        self.run_plan("fpus")
+        self.assertTrue(cache.is_file())
+        self.assertEqual((self.built, self.writes), ([], []))
+
+    def test_recovery_preserves_newer_index_and_archives(self):
+        self.lock_index = 100
+        self.run_plan("fpus", failure=True)
+        self.lock_index = 0
+        data = json.loads(self.index.read_text())
+        data[self.target("fpus").name] = {"build": "newer"}
+        self.index.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "Conflicting SMB"):
+            self.run_plan("fpus")
+        self.assertEqual(json.loads(self.index.read_text()), data)
+        self.assertTrue(list((self.root / "build/simulator").glob("*.app.zip")))
+
+    def test_recovery_rejects_damaged_app(self):
+        self.lock_index = 100
+        before = self.index.read_bytes()
+        self.run_plan("fpus", failure=True)
+        self.lock_index = 0
+        (self.target("fpus") / "Test").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Pending app changed"):
+            self.run_plan("fpus")
+        self.assertEqual(self.index.read_bytes(), before)
+
+    def test_recovery_merges_unrelated_changes_before_a_different_plan(self):
+        self.lock_index = 100
+        self.run_plan("fpus", failure=True)
+        self.index.write_text(json.dumps({"other": {"build": "99"}, "extra": {"build": "7"}}))
+        self.lock_index = 0
+        self.commit = "b" * 40
+        self.run_plan("fpuk")
+        data = json.loads(self.index.read_text())
+        self.assertEqual(self.built, ["fpuk"])
+        self.assertEqual(data["extra"], {"build": "7"})
+        self.assertEqual(data[self.target("fpus").name]["commit"], "a" * 40)
+        self.assertEqual(data[self.target("fpuk").name]["commit"], "b" * 40)
+
+    def test_recovery_stops_if_index_disappears(self):
+        self.lock_index = 100
+        self.run_plan("fpus", failure=True)
+        self.index.unlink()
+        self.lock_index = 0
+        with self.assertRaisesRegex(ValueError, "Missing SMB index records"):
+            self.run_plan("fpus")
+        self.assertFalse(self.index.exists())
+        self.assertTrue((self.root / "build/simulator-index-pending.json").is_file())
 
     def test_smb_zip_survives_busy_rename_until_published(self):
         archive = self.root / "candidate.zip"

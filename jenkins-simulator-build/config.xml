@@ -56,7 +56,7 @@ xcodebuild -version
 import errno, json, os, platform, plistlib, shutil, stat, subprocess, sys, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from publish_bundle import stage_bundle, install_bundle
+from publish_bundle import stage_bundle, install_bundle, bundle_digest
 from build_simulator import parse_plan, prepare, build, git, release_build_number, build_fingerprint
 
 def profile(branch, project, pins):
@@ -167,12 +167,48 @@ def flush_pending():
         except (OSError, ValueError) as exc:
             print("WARNING SMB app deferred", name, exc)
 
+def save_local(path, data):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, sort_keys=True, indent=2))
+    temp.replace(path)
+
 def save_index():
-    # Merge only confirmed replacements, even if another scheme failed.
+    # Retain the original build inputs if SMB or the local cache fails.
+    updates = {}
+    for name, entry in replaced.items():
+        app = entry["checkout"]
+        updates[name] = build_fingerprint(apps[app], entry, numbers[app], xcode)
+    batch = dict(base=previous, entries=replaced, inputs=updates)
+    save_local(journal, batch)
+    finish_index(batch)
+
+def finish_index(batch, recovering=False):
     require_share()
-    versions = previous.copy()
-    versions.update(load_records(index))
-    versions.update(replaced)
+    current = load_records(index)
+    entries = batch["entries"]
+    if not entries or set(entries) != set(batch["inputs"]):
+        raise ValueError("Invalid pending index batch")
+    if batch["base"].keys() - current.keys():
+        raise ValueError("Missing SMB index records")
+    for name, entry in entries.items():
+        if current.get(name) not in (batch["base"].get(name), entry):
+            raise ValueError(f"Conflicting SMB index entry for {name}")
+        if recovering:
+            if Path(name).name != name or not name.endswith(".app"):
+                raise ValueError(f"Unsafe pending app name {name}")
+            if bundle_digest(share / name) != entry["sha256"]:
+                raise ValueError(f"Pending app changed on SMB: {name}")
+    versions = {**current, **entries}
+    if versions != current:
+        replace_index(versions, current)
+    if load_records(index) != versions:
+        raise ValueError("Published SMB index verification failed")
+    print("Saved versions.json", len(entries), "confirmed replacements")
+    fingerprints.update(batch["inputs"])
+    save_local(cache, fingerprints)
+    journal.unlink()
+
+def replace_index(versions, current):
     metadata = share / ".versions.json.partial"
     metadata.unlink(missing_ok=True)
     try:
@@ -183,6 +219,8 @@ def save_index():
         deadline = time.monotonic() + SMB_INDEX_TIMEOUT_SECONDS
         while True:
             try:
+                if load_records(index) != current:
+                    raise ValueError("SMB index changed during publication")
                 metadata.replace(index)
                 break
             except OSError as exc:
@@ -193,13 +231,6 @@ def save_index():
                 time.sleep(min(SMB_RETRY_SECONDS, remaining))
     finally:
         metadata.unlink(missing_ok=True)
-    print("Saved versions.json", len(replaced), "replacements")
-    for name, entry in replaced.items():
-        app = entry["checkout"]
-        fingerprints[name] = build_fingerprint(apps[app], entry, numbers[app], xcode)
-    temp = cache.with_suffix(".tmp")
-    temp.write_text(json.dumps(fingerprints, sort_keys=True, indent=2))
-    temp.replace(cache)
 
 def build_scheme(project, scheme, output, archive, number):
     try:
@@ -247,13 +278,17 @@ for app, schemes in plan.items():
         sys.exit(f"Unsupported scheme in {app}: {schemes}")
 require_share()
 index = share / "versions.json"
-previous = load_records(index)
 cache = workspace / "build/simulator-inputs.json"
+journal = cache.with_name("simulator-index-pending.json")
 try:
     fingerprints = load_records(cache)
 except (OSError, ValueError) as exc:
     print("WARNING Ignoring invalid local fingerprints", exc)
     fingerprints = {}
+if journal.exists():
+    print("Preparing recovery of", journal)
+    finish_index(load_records(journal), recovering=True)
+previous = load_records(index)
 xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
 numbers = {}
 skipped = 0
@@ -336,7 +371,7 @@ if replaced:
     try:
         save_index()
     except (OSError, ValueError) as exc:
-        print("FAILED publish index or cache", list(replaced), exc)
+        print("FAILED publish index or cache", list(replaced), exc, "pending file:", journal if journal.exists() else "none")
         failed.append("versions.json or local fingerprints")
 print("Finished", len(list(archives.glob("*.app.zip"))), "archives,", skipped, "skipped. Failures", failed)
 raise SystemExit(bool(failed))
