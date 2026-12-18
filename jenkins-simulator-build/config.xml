@@ -38,7 +38,7 @@ PG=Postagram Release</defaultValue>
   <triggers>
     <hudson.triggers.TimerTrigger>
       <spec>TZ=Asia/Shanghai
-0 12,18 * * *</spec>
+H 0 * * *</spec>
     </hudson.triggers.TimerTrigger>
   </triggers>
   <concurrentBuild>false</concurrentBuild>

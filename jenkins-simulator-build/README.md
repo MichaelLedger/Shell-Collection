@@ -1,6 +1,6 @@
 # iOS Simulator builds in Jenkins
 
-[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) checks 29 schemes from 12 Git checkouts daily at **12:00 noon and 18:00 China Standard Time**. It rebuilds changed or missing packages, publishes extracted `.app` bundles to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) and updates the shared index once at the end.
+[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) checks 29 schemes from 12 Git checkouts once daily between **00:00 and 00:59 Shanghai time**. Jenkins selects a stable minute based on the job name (currently **00:36**). It rebuilds changed or missing packages, publishes extracted `.app` bundles to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) and updates the shared index once at the end.
 
 ## Run all apps or a subset
 
@@ -43,7 +43,7 @@ GA and PG each use one release scheme for all regions. The shared projects also 
 
 ```text
 TZ=Asia/Shanghai
-0 12,18 * * *
+H 0 * * *
 ```
 
 ### Branches and SDK pins
@@ -111,7 +111,7 @@ Each scheduled refresh first copies the published index from `/Volumes/AIShareDa
 
 After verification, the task commits and pushes its changes to `origin/master` in `MichaelLedger/Shell-Collection`, including index-only updates. It limits commits to `versions.json`, `config.xml` and `README.md` in this directory. It skips empty commits, preserves unrelated edits and reports Git conflicts without force-pushing.
 
-A device-only Codex automation, **Refresh iOS simulator releases and SDK mappings**, runs daily at 10:30 and 16:30 Shanghai time. It checks the release jobs on [CI 6](http://10.4.2.6:8080/) and [CI 8](http://10.4.2.8:8080/), Git branch tips, [MyDealsSDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1348698530/iOS+MydealsSDK+Branch+mapping) and [Gift SDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1813610638/iOS+Gift+SDK+Mapping). The Mac needs network access and signed-in sessions. The automation updates verified profiles in Jenkins, `config.xml` and this table. It defers changes when Jenkins is busy and flags ambiguous mappings. Jenkins schedules the builds independently.
+A device-only Codex automation, **Refresh iOS simulator releases and SDK mappings**, runs daily at 10:00 AM Shanghai time. It checks the release jobs on [CI 6](http://10.4.2.6:8080/) and [CI 8](http://10.4.2.8:8080/), Git branch tips, [MyDealsSDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1348698530/iOS+MydealsSDK+Branch+mapping) and [Gift SDK mappings](https://planetart.atlassian.net/wiki/spaces/MAPPS/pages/1813610638/iOS+Gift+SDK+Mapping). The Mac needs network access and signed-in sessions. The automation updates verified profiles in Jenkins, `config.xml` and this table. It defers changes when Jenkins is busy and flags ambiguous mappings. Jenkins schedules the builds independently.
 
 Update the profiles, default plan and supported schemes together in `config.xml`. Check the release Fastfile before changing `BUILD_OFFSETS`. With the job idle, copy both verified Python helpers into the CI workspace and apply the corresponding Jenkins settings and shell command. Editing local files alone does not deploy them. Run a subset, compare the console count with the packaged plists and SMB index, then confirm the saved default plan and timer.
 
