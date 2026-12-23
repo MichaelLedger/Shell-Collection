@@ -1,0 +1,272 @@
+openapi: 3.1.0
+info:
+  title: iOS 模拟器安装包多版本管理
+  version: 1.0.0-draft
+  description: |
+    内网包服务协议提案，尚待实施。仅描述模拟器目录、单应用查询和 ZIP 下载。
+    Android、iOS 真机及原有批量请求沿用各自协议。
+servers:
+  - url: http://10.4.3.7:5002
+paths:
+  /api/simulators:
+    get:
+      operationId: listSimulatorApps
+      summary: 获取应用目录，每个 app_name 只列一条最新记录
+      responses:
+        '200':
+          description: 保留旧目录结构，历史版本通过 POST /api/download-url 查询。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [base_path, base_path_exists, simulators]
+                properties:
+                  base_path: {type: string, description: 旧字段。客户端不得用它拼接下载地址。}
+                  base_path_exists: {type: boolean}
+                  simulators:
+                    type: array
+                    items: {$ref: '#/components/schemas/CatalogEntry'}
+              example:
+                base_path: SimulatorBuilds
+                base_path_exists: true
+                simulators:
+                  - app_name: fp_us_ios
+                    code: FPUS
+                    filename: FPUS-Simulator-arm64-4.53.0-46830.zip
+                    disk_filename: 46830.app.zip
+                    package_type: app
+                    configured_available: true
+                    file_exists: true
+                    available: true
+                    version:
+                      app: FreePrints.app
+                      version: '4.53.0'
+                      build: '46830'
+                      bundleID: com.novadevelopment.freeprints
+                      sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                      create_time: '2026-12-18T02:00:00Z'
+                      size_bytes: 231000000
+                      branch: FP_4.53
+                      commit: '1111111111111111111111111111111111111111'
+                      checkout: FP
+                      scheme: fpus
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/download-url:
+    post:
+      operationId: resolveSimulatorBuild
+      summary: 获取最新版、最近发布列表或指定版本的下载地址
+      description: |
+        省略 limit 和 version 或指定 latest 时取最新版。只有传 limit 才返回 versions。
+        指定版本时须精确匹配应用、版本和 Build。找不到时返回错误，禁止回退到最新包。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DownloadRequest'}
+            examples:
+              latest:
+                summary: 旧客户端获取最新版
+                value: {app_names: [fp_us_ios], target: simulator}
+              recent:
+                summary: 与 Recast 的 limit=50 兼容，最多返回 20 条
+                value: {app_names: [fp_us_ios], target: simulator, limit: 50}
+              exact:
+                summary: 选择一个历史构建
+                value: {app_names: [fp_us_ios], target: simulator, version: '4.52.4(46853)'}
+      responses:
+        '200':
+          description: 单应用返回一条 results 记录。列表查询的下载地址对应第一条构建。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [target, results, failed, message]
+                properties:
+                  target: {type: string, const: simulator}
+                  results:
+                    type: array
+                    minItems: 1
+                    maxItems: 1
+                    items: {$ref: '#/components/schemas/DownloadResult'}
+                  failed: {type: array, maxItems: 0}
+                  message: {type: string}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Mismatch'}
+        '410': {$ref: '#/components/responses/Retired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/simulator-packages/{filename}:
+    get:
+      operationId: downloadSimulatorPackage
+      summary: 从同一服务直接下载已选 ZIP，禁止重定向
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          description: 原样使用服务返回的文件名。服务端只允许访问已登记的构建。
+          schema: {$ref: '#/components/schemas/Filename'}
+      responses:
+        '200':
+          description: ZIP 根目录包含一个可执行的 arm64 模拟器 .app，字节数等于 size_bytes。
+          headers:
+            Content-Length:
+              description: 已归档 ZIP 的实际字节数。
+              schema: {type: integer, minimum: 1, maximum: 1073741824}
+          content:
+            application/zip: {}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Mismatch'}
+        '410': {$ref: '#/components/responses/Retired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  schemas:
+    AppName:
+      type: string
+      maxLength: 80
+      pattern: '^[a-z0-9]+(_[a-z0-9]+)*_ios$'
+      description: 使用 /api/apps 的 name。不同地区分别保留最近 20 个 Build。
+    Filename:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*\.(zip|app)$'
+      description: 仅一个路径段。新包使用带版本和 Build 的 .zip，旧目录可用 .app。
+      examples: [FPUS-Simulator-arm64-4.53.0-46830.zip]
+    CatalogEntry:
+      type: object
+      required: [app_name, code, filename, disk_filename, configured_available, file_exists, available, version]
+      if:
+        properties:
+          filename: {type: string, pattern: '-Simulator-arm64-[0-9.]+-[0-9]+\.zip$'}
+          available: {const: true}
+      then:
+        required: [package_type]
+        properties:
+          package_type: {const: app}
+          version: {$ref: '#/components/schemas/Build'}
+      allOf:
+        - if:
+            properties:
+              available: {const: true}
+          then:
+            properties:
+              file_exists: {const: true}
+              configured_available: {const: true}
+              version: {$ref: '#/components/schemas/BuildMetadata'}
+      properties:
+        app_name: {$ref: '#/components/schemas/AppName'}
+        code: {type: string}
+        filename: {$ref: '#/components/schemas/Filename'}
+        disk_filename: {type: string}
+        package_type: {type: string, enum: [app, zip], description: 省略时沿用旧版 zip 语义。}
+        configured_available: {type: boolean}
+        file_exists: {type: boolean}
+        available: {type: boolean}
+        version:
+          description: 新版返回完整 Build。旧动态包可以缺少发布时间和大小，未发布时可为 null。
+          anyOf:
+            - {$ref: '#/components/schemas/BuildMetadata'}
+            - {type: 'null'}
+    BuildMetadata:
+      type: object
+      required: [version, build, bundleID, sha256]
+      properties:
+        version: {type: string, maxLength: 48, pattern: '^[0-9]+(\.[0-9]+){1,3}$'}
+        build: {type: string, pattern: '^[1-9][0-9]{0,9}$'}
+        bundleID: {type: string, minLength: 1}
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: app 校验解压后的 .app 目录。仅旧版 zip 校验压缩文件。
+        app: {type: string}
+        branch: {type: string}
+        checkout: {type: string}
+        commit: {type: string, description: 迁移时无法获知提交号可传空字符串。}
+        scheme: {type: string}
+        create_time: {type: string, format: date-time, pattern: 'Z$', description: 首次成功发布时间，UTC RFC 3339。}
+        size_bytes: {type: integer, minimum: 1, maximum: 1073741824, description: ZIP 的字节数。}
+    Build:
+      allOf:
+        - {$ref: '#/components/schemas/BuildMetadata'}
+        - type: object
+          required: [app, branch, checkout, commit, scheme, create_time, size_bytes]
+    DownloadRequest:
+      type: object
+      required: [app_names, target]
+      additionalProperties: false
+      not: {required: [limit, version]}
+      properties:
+        app_names:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: {$ref: '#/components/schemas/AppName'}
+        target: {type: string, const: simulator}
+        limit: {type: integer, minimum: 1, maximum: 50}
+        version:
+          type: string
+          description: latest 或 版本号(Build)，中间无空格。版本号最长 48 个字符。与 limit 互斥。
+          pattern: '^(latest|[0-9]+(\.[0-9]+){1,3}\([1-9][0-9]{0,9}\))$'
+          not: {pattern: '^[0-9.]{49}'}
+    DownloadResult:
+      type: object
+      required: [app_name, target, code, filename, package_type, version, url, note]
+      properties:
+        app_name: {$ref: '#/components/schemas/AppName'}
+        target: {type: string, const: simulator}
+        code: {type: string}
+        filename:
+          $ref: '#/components/schemas/Filename'
+          pattern: '-Simulator-arm64-[0-9.]+-[0-9]+\.zip$'
+          description: 使用 <code>-Simulator-arm64-<version>-<build>.zip，与 version 中的身份一致。
+        package_type: {type: string, const: app}
+        version: {$ref: '#/components/schemas/Build'}
+        url:
+          type: string
+          format: uri
+          pattern: '^https?://[^@/?#]+/api/simulator-packages/[A-Za-z0-9][A-Za-z0-9_.-]*\.zip$'
+          description: 服务根地址加 /api/simulator-packages/ 和 filename，无查询参数。
+        note: {type: string}
+        versions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: 仅 limit 模式必返。按成功发布时间倒序，第一条等于 version，同版本的不同 Build 分开列出。
+          items: {$ref: '#/components/schemas/Build'}
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [INVALID_ARGUMENT, APP_NOT_FOUND, BUILD_NOT_FOUND, BUILD_MISMATCH, BUILD_RETIRED, STORAGE_UNAVAILABLE]
+            message: {type: string, minLength: 1}
+  responses:
+    InvalidArgument:
+      description: INVALID_ARGUMENT，参数、组合或文件名无效。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: APP_NOT_FOUND 或 BUILD_NOT_FOUND，应用或构建不存在。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Mismatch:
+      description: BUILD_MISMATCH，包与已发布元数据不一致。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Retired:
+      description: BUILD_RETIRED，所选构建已被清理。请刷新列表。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: STORAGE_UNAVAILABLE，NAS 或索引暂不可读。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

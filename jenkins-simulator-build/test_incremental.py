@@ -19,6 +19,9 @@ import publish_bundle as bundles
 
 class PublishingTest(unittest.TestCase):
     def setUp(self):
+        arch = patch.object(platform, "machine", return_value="arm64")
+        arch.start()
+        self.addCleanup(arch.stop)
         job = ET.parse(Path(__file__).with_name("config.xml"))
         self.assertEqual(job.findtext(".//allowEmptyArchive"), "true")
         shell = job.findtext(".//command")
@@ -35,10 +38,12 @@ class PublishingTest(unittest.TestCase):
         self.code = code.replace('Path("/Volumes/AIShareDataPub/SimulatorBuilds")', 'workspace_share')
         self.commit = "a" * 40
         self.xcode = "Xcode A"
+        self.number = "123"
         self.blocked = set()
         self.lock_index = 0
         self.writes = []
         self.built = []
+        self.mounts = "//test@10.4.0.16/AIShareDataPub on /Volumes/AIShareDataPub (smbfs, test)"
 
     def target(self, scheme):
         return self.share / f"{scheme.upper()}-Simulator-{platform.machine()}.app"
@@ -59,6 +64,7 @@ class PublishingTest(unittest.TestCase):
         self.built.clear()
         self.writes.clear()
         self.sleeps = []
+        self.console = io.StringIO()
 
         def replace(src, dst):
             if dst == self.index and self.lock_index:
@@ -79,7 +85,7 @@ class PublishingTest(unittest.TestCase):
             if cmd == ["xcodebuild", "-version"]:
                 return self.xcode
             self.assertEqual(cmd, ["/sbin/mount"])
-            return "//test@10.4.0.16/AIShareDataPub on /Volumes/AIShareDataPub (smbfs, test)"
+            return self.mounts
 
         def git(root, action, *args):
             return self.commit if action == "rev-parse" else ""
@@ -89,18 +95,47 @@ class PublishingTest(unittest.TestCase):
                          patch.object(Path, "replace", replace),
                          patch.object(Path, "rename", rename),
                          patch.object(bundles, "verify_signature"),
+                         patch("subprocess.run"),
                          patch.dict(os.environ, BUILD_PLAN="FP=" + schemes),
                          patch.object(helper, "git", git), patch.object(helper, "build", self.build),
                          patch.object(helper, "prepare", return_value=self.root / "FP"),
-                         patch.object(helper, "release_build_number", return_value="123"),
+                         patch.object(helper, "release_build_number", return_value=self.number),
                          patch("subprocess.check_output", output), patch("time.sleep", side_effect=self.sleeps.append),
                          patch("time.monotonic", side_effect=lambda: sum(self.sleeps)),
-                         contextlib.redirect_stdout(io.StringIO())]:
+                         contextlib.redirect_stdout(self.console)]:
                 stack.enter_context(mock)
             with self.assertRaises(SystemExit) as result:
                 exec(self.code, {"workspace_share": self.share})
             self.assertEqual(result.exception.code, failure)
         self.assertEqual(json.loads(self.index.read_text())["other"], {"build": "99"})
+
+    def test_mount_diagnostics(self):
+        correct = self.mounts
+        for mounts, reason in [
+            ("", "0 SMB volumes"),
+            (correct.replace("/Volumes/AIShareDataPub", "/Volumes/AIShareDataPub-1"), "/Volumes/AIShareDataPub-1"),
+            (correct.replace("10.4.0.16", "fileserver"), "//fileserver/AIShareDataPub"),
+            (correct.replace("smbfs", "apfs"), "(apfs)"),
+        ]:
+            self.mounts = mounts
+            with self.assertRaisesRegex(OSError, "Required SMB mount unavailable"):
+                self.run_plan()
+            self.assertIn(reason, self.console.getvalue())
+            self.assertNotIn("test@", self.console.getvalue())
+            self.assertEqual((self.built, self.writes), ([], []))
+
+    def test_destination_diagnostics(self):
+        self.share.rename(self.root / "original")
+        with self.assertRaisesRegex(OSError, "Errno 2"):
+            self.run_plan()
+        self.assertIn("SMB detected //10.4.0.16/AIShareDataPub on /Volumes/AIShareDataPub", self.console.getvalue())
+        self.share.touch()
+        with self.assertRaisesRegex(NotADirectoryError, "not a directory"):
+            self.run_plan()
+        self.share.unlink()
+        self.share.symlink_to(self.root / "original")
+        with self.assertRaisesRegex(OSError, "symbolic link"):
+            self.run_plan()
 
     def test_skip_without_reading_app_and_rebuild_missing_directory(self):
         self.run_plan()
@@ -358,5 +393,130 @@ class PublishingTest(unittest.TestCase):
         target = self.target("fpus")
         (target / "Test").unlink()
         (target / "extra-resource").write_bytes(b"changed")
+        self.run_plan("fpus")
+        self.assertEqual((self.built, self.writes), ([], []))
+
+    def api(self, path="/api/download-url", **fields):
+        from simulator_api import SimulatorAPI
+        catalog = [dict(app_name="fp_" + region + "_ios", code="FP" + region.upper(),
+                        configured_available=True, file_exists=False, available=False,
+                        filename="legacy.zip", disk_filename="legacy.app", version=None)
+                   for region in ("us", "uk")]
+        service = SimulatorAPI(self.share, "http://10.4.3.7:5002", lambda: catalog)
+        payload = json.dumps(dict({"target": "simulator", "app_names": ["fp_us_ios"]}, **fields)).encode()
+        response = []
+        it = service({"PATH_INFO": path, "REQUEST_METHOD": "POST" if path == "/api/download-url" else "GET",
+                      "wsgi.input": io.BytesIO(payload), "CONTENT_LENGTH": str(len(payload))},
+                     lambda status, headers: response.append((int(status[:3]), dict(headers))))
+        try:
+            data = b"".join(it)
+        finally:
+            if hasattr(it, "close"):
+                it.close()
+        status, headers = response[0]
+        self.assertEqual(len(data), int(headers["Content-Length"]))
+        self.assertNotIn("Location", headers)
+        return status, data if headers["Content-Type"] == "application/zip" else json.loads(data)
+
+    def test_api_catalog_and_exact_zip(self):
+        self.run_plan()
+        status, catalog = self.api("/api/simulators")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(catalog["simulators"]), 2)
+        us = catalog["simulators"][0]
+        self.assertEqual(us["filename"], "FPUS-Simulator-arm64-1.0-123.zip")
+        self.assertEqual(us["disk_filename"], "123.app.zip")
+        self.assertTrue(us["version"]["create_time"].endswith("Z"))
+        for fields in ({}, {"version": "latest"}, {"version": "1.0(123)"}, {"limit": 50}):
+            status, data = self.api(**fields)
+            self.assertEqual(status, 200)
+            result = data["results"][0]
+            self.assertEqual(result["version"], us["version"])
+            self.assertEqual(result["package_type"], "app")
+            self.assertEqual("versions" in result, "limit" in fields)
+            path = "/api/simulator-packages/" + us["filename"]
+            self.assertEqual(result["url"], "http://10.4.3.7:5002" + path)
+            status, data = self.api(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(data), result["version"]["size_bytes"])
+            self.assertEqual(data, next((self.root / "build/simulator").glob("FP-fpus*.zip")).read_bytes())
+
+    def test_retention_is_per_region_and_exact_never_falls_back(self):
+        self.run_plan()
+        for i in range(124, 144):
+            self.number = str(i)
+            self.run_plan("fpus")
+        self.assertEqual(len(list((self.share / "history/fp_us_ios").rglob("*.zip"))), 20)
+        self.assertEqual(len(list((self.share / "history/fp_uk_ios").rglob("*.zip"))), 1)
+        result = self.api(limit=50)[1]["results"][0]
+        self.assertEqual([int(r["build"]) for r in result["versions"]], list(range(143, 123, -1)))
+        self.assertEqual(result["versions"][0], result["version"])
+        self.assertEqual(self.api(version="1.0(123)")[0], 410)
+        self.assertEqual(self.api("/api/simulator-packages/FPUS-Simulator-arm64-1.0-123.zip")[0], 410)
+        self.assertEqual(self.api(version="1.1(143)")[0], 404)
+        self.assertEqual(self.api(version="1.0(124)")[1]["results"][0]["version"]["build"], "124")
+        self.assertEqual(self.api(app_names=["fp_uk_ios"], version="1.0(123)")[0], 200)
+
+    def test_api_errors_and_zip_integrity(self):
+        self.run_plan("fpus")
+        for invalid in ({"limit": 0}, {"limit": 51}, {"limit": True}, {"limit": 2, "version": "latest"},
+                        {"target": "android"}, {"app_names": []}, {"version": "1.0 (123)"},
+                        {"version": "1." + "1"*47 + "(123)"}, {"version": "1.0(0123)"}, {"unknown": 0}):
+            self.assertEqual(self.api(**invalid)[0], 400, invalid)
+        self.assertEqual(self.api(app_names=["unknown_ios"])[1]["detail"]["code"], "APP_NOT_FOUND")
+        self.assertEqual(self.api("/api/simulator-packages/../foo.zip")[0], 400)
+        path = next((self.share / "history").rglob("*.zip"))
+        path.write_bytes(b"X" * path.stat().st_size)
+        self.assertEqual(self.api("/api/simulator-packages/FPUS-Simulator-arm64-1.0-123.zip")[0], 409)
+        self.index.unlink()
+        self.assertEqual(self.api()[0], 503)
+
+    def test_repair_zip_and_preserve_first_publication_time(self):
+        self.run_plan("fpus")
+        first = self.api()[1]["results"][0]["version"]
+        next((self.share / "history").rglob("*.zip")).unlink()
+        self.run_plan("fpus")
+        self.assertEqual(self.built, ["fpus"])
+        self.assertEqual(self.api()[1]["results"][0]["version"]["create_time"], first["create_time"])
+        self.assertEqual(len(self.api(limit=20)[1]["results"][0]["versions"]), 1)
+        self.assertFalse(list(self.share.glob(".upload-*")))
+
+    def test_unpublished_zip_is_not_downloadable(self):
+        self.run_plan("fpus")
+        self.number = "124"
+        self.lock_index = 100
+        self.run_plan("fpus", failure=True)
+        self.assertEqual(self.api(version="1.0(124)")[0], 404)
+        self.assertEqual(self.api()[1]["results"][0]["version"]["build"], "123")
+        self.lock_index = 0
+        self.run_plan("fpus")
+        self.assertEqual(self.api(version="1.0(124)")[0], 200)
+        self.assertEqual(self.built, [])
+
+    def test_inconsistent_history_is_not_advertised(self):
+        self.run_plan("fpus")
+        self.number = "124"
+        self.run_plan("fpus")
+        index = json.loads(self.index.read_text())
+        record = index[self.target("fpus").name]
+        record["versions"][1]["create_time"] = "invalidZ"
+        self.index.write_text(json.dumps(index))
+        self.assertEqual(self.api(limit=2)[0], 409)
+        self.assertEqual(self.api(version="1.0(123)")[0], 409)
+        self.assertEqual(self.api(limit=1)[0], 200)
+        record["versions"][0]["bundleID"] = "other"
+        self.index.write_text(json.dumps(index))
+        self.assertEqual(self.api("/api/simulators")[0], 503)
+        self.assertEqual(self.api()[0], 409)
+
+    def test_legacy_index_is_upgraded_once(self):
+        self.run_plan("fpus")
+        index = json.loads(self.index.read_text())
+        name = self.target("fpus").name
+        index[name] = index[name]["versions"][0]
+        self.index.write_text(json.dumps(index))
+        self.run_plan("fpus")
+        self.assertEqual(self.built, ["fpus"])
+        self.assertEqual(self.api()[0], 200)
         self.run_plan("fpus")
         self.assertEqual((self.built, self.writes), ([], []))
