@@ -1,6 +1,6 @@
 #!/bin/bash
-# The default mode is read-only. All filesystem changes require per-path
-# approval and a separate confirmation after the final summary.
+# Preview is read-only.
+# Removing or moving listed paths requires separate final confirmation.
 set -o pipefail
 export LC_ALL=C
 unset CDPATH
@@ -13,7 +13,7 @@ stop() {
 usage() {
   printf '%s\n' \
     'storage-cleanup.command                 Preview the full reviewed plan' \
-    'storage-cleanup.command --delete        Choose caches, whole DerivedData, older symbols, and simulators for deletion' \
+    'storage-cleanup.command --delete        Choose caches, DerivedData, older symbols and simulators for deletion. Cursor globalStorage and History are separate choices.' \
     'storage-cleanup.command --delete-caches Choose reviewed build, Xet, and AI IDE caches for permanent deletion' \
     'storage-cleanup.command --hold          Choose reviewed caches and older symbols to move to a holding folder' \
     'storage-cleanup.command --hold-caches   Choose reviewed build, Xet, and AI IDE caches to move' \
@@ -45,8 +45,10 @@ xet_root="$HOME/.cache/huggingface/xet"
 xet_chunks="$xet_root/https___cas_serv-tGqkUaZf_CBPHQ6h/chunk-cache"
 codex_cache="$HOME/Library/Caches/Codex"
 cursor_support="$HOME/Library/Application Support/Cursor"
+cursor_user="$cursor_support/User"
 cursor_build_cache="$cursor_support/CachedData"
 ai_ide_targets=()
+developer_targets=()
 temp_root='/private/tmp'
 temp_build_roots=()
 temp_children=(
@@ -61,10 +63,16 @@ holding_root="$holding_parent/Storage Cleanup Hold"
 is_reviewed_target() {
   local item="$1" root child old_device cache
   case "$item" in
+    "$HOME/Downloads"|"$HOME/Downloads/"*) return 1 ;;
+    "$HOME/Library/Caches/org.swift.swiftpm"|"$HOME/Library/Caches/org.swift.swiftpm/"*) return 1 ;;
     /|"$temp_root"|/tmp|"$HOME"|"$xet_root"|"$device_root") return 1 ;;
   esac
   [[ "$item" == "$xet_chunks" ]] && return 0
   if [[ "$mode" == --delete || "$mode" == --preview ]]; then
+    [[ "$item" == "$cursor_user/globalStorage" || "$item" == "$cursor_user/History" ]] && return 0
+    for cache in "${developer_targets[@]}"; do
+      [[ "$item" == "$cache" ]] && return 0
+    done
     if [[ "$item" == "$derived_data_root" ]] || is_simulator_target "$item"; then
       return 0
     fi
@@ -178,7 +186,12 @@ is_xcode_build_root() {
 protected_entry() {
   # Whole DerivedData deletion explicitly includes package checkouts and build artifacts.
   [[ "$1" == "$derived_data_root" ]] && return 0
-  local exclusions=()
+  local exclusions=() extra=()
+  case "$1" in
+    "$HOME/Documents/Codex/"*)
+      extra=( -iname HEAD -o -iname checkouts -o -iname repositories -o -iname 'state.vscdb*' -o -iname 'thread_history*.sqlite*' -o )
+      ;;
+  esac
   if is_simulator_target "$1"; then
     # CoreSimulator creates these placeholders while managing installed apps.
     exclusions=( ! \( \
@@ -187,7 +200,7 @@ protected_entry() {
     \) )
   fi
   /usr/bin/find -x "$1" -mindepth 1 \( \
-    -name .git -o -name .svn -o -name SourcePackages -o \
+    "${extra[@]}" -name .git -o -name .svn -o -name SourcePackages -o \
     -iname '*.xcarchive' -o -iname '*.ipa' -o -iname '*.dsym' -o \
     -iname '*.xcodeproj' -o -iname '*.xcworkspace' -o \
     -iname '*.patch' -o -iname '*.diff' -o -iname '*.ips' -o -iname '*.crash' -o \
@@ -281,6 +294,140 @@ add_target() {
   group_roots+=("$group_root")
   target_labels+=("${4-}")
   total_kib=$((total_kib + kib))
+}
+
+# Output only fixed categories and tab-separated paths. Reports never enter targets.
+developer_inventory() {
+  /usr/bin/python3 -I - "$HOME" "${temp_children[@]}" <<'PY'
+from pathlib import Path
+import os
+import plistlib
+import re
+import sys
+from xml.parsers.expat import ExpatError
+
+home = Path(sys.argv[1])
+codex = home / "Documents/Codex"
+swiftpm = home / "Library/Caches/org.swift.swiftpm"
+cursor = home / "Library/Application Support/Cursor/User"
+reports = {}
+builds = {}
+
+def local(path):
+    return str(path).isprintable() and path.exists() and os.path.realpath(path) == str(path)
+
+def report(label, path):
+    if local(path):
+        reports[path] = label
+
+def cache(root, path):
+    try:
+        if path.is_dir() and local(path) and any(path.iterdir()):
+            builds[path] = root
+    except OSError as error:
+        print(f"Skipping unreadable cache: {error}", file=sys.stderr)
+
+def xcode(root, activity):
+    info = root / "info.plist"
+    if not local(info) or not info.is_file():
+        return
+    try:
+        with info.open("rb") as stream:
+            project = Path(plistlib.load(stream)["WorkspacePath"])
+        if home not in project.parents or not project.is_dir() or not local(project):
+            return
+    except (OSError, ValueError, KeyError, TypeError, ExpatError, plistlib.InvalidFileException):
+        return
+    for child in sys.argv[2:]:
+        cache(activity, root / child)
+    report("Package sources", root / "SourcePackages")
+
+def project_build(root):
+    if not local(root) or not root.is_dir():
+        return
+    # A .build directory can also contain maintained source or deployment scripts.
+    for build in (root, root / "index-build"):
+        if not any(local(f) and f.is_file() for f in (build / "workspace-state.json", build / "build.db")):
+            continue
+        for name in ("artifacts", "ModuleCache.noindex", "memory-image-cache"):
+            cache(root, build / name)
+        for triple in build.glob("*-apple-*"):
+            if re.fullmatch(r"(arm64e?|x86_64)-apple-[a-z0-9-]+", triple.name):
+                for name in ("debug", "release"):
+                    cache(root, triple / name)
+        for name in ("repositories", "checkouts"):
+            report("Package sources", build / name)
+    for info in root.glob("*/info.plist"):
+        if info.parent.name not in ("checkouts", "repositories", "artifacts"):
+            xcode(info.parent, root)
+    out = root / "out"
+    if (out / "Intermediates.noindex").is_dir() and (out / "Products").is_dir():
+        for child in sys.argv[2:]:
+            cache(root, out / Path(child).name)
+
+for work in sorted(codex.glob("*/*/work")):
+    if not local(work):
+        continue
+    for parent, dirs, files in os.walk(work):
+        root = Path(parent)
+        if ".git" in dirs or ".git" in files:
+            report("Codex checkout", root)
+        if ".build" in dirs:
+            project_build(root / ".build")
+        if "info.plist" in files:
+            xcode(root, root)
+        dirs[:] = [d for d in dirs if d not in (".git", ".build", "SourcePackages", "node_modules", "Build",
+                                                 "checkouts", "repositories", "worktrees")
+                   and not d.endswith(".noindex") and not os.path.ismount(root / d)]
+for name in ("artifacts", "manifests"):
+    report("SwiftPM cache", swiftpm / name)
+report("Package repositories", swiftpm / "repositories")
+for path, root in sorted(builds.items()):
+    print("cache", root, path, sep="\t")
+
+for app in (home / ".codex", home / ".cursor"):
+    for path in sorted(app.glob("worktrees/*/*")):
+        if path.is_dir():
+            report("Worktree", path)
+for path in (home / ".codex/sessions", home / ".codex/archived_sessions", home / ".cursor/chats",
+             home / ".cursor/projects", cursor / "workspaceStorage",
+             *(home / ".codex").glob("thread_history*.sqlite*")):
+    report("History and state", path)
+report("Update staging", home / "Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation")
+for path in (home / ".cache/codex-runtimes", home / ".local/share/cursor-agent/versions",
+             home / ".codex/.tmp", home / ".codex/cache", home / ".cursor/extensions"):
+    report("App-managed files", path)
+for path in (cursor / "globalStorage").glob("state.vscdb*"):
+    report("Cursor database", path)
+for path in (cursor / "globalStorage/anysphere.cursor-agent-worker/agent-cli").glob("cursor-agent-*.tar.gz"):
+    report("Agent installer", path)
+for path, label in reports.items():
+    print("report", label, path, sep="\t")
+PY
+}
+
+collect_developer_targets() {
+  local plan kind root item kib cursor_details=0
+  plan=$(developer_inventory) || stop 'Could not scan developer storage.'
+  printf '\nReport only (excluded from cleanup totals)\n'
+  while IFS=$'\t' read -r kind root item; do
+    case "$kind" in
+      report)
+        kib=$(measure_kib "$item") || continue
+        if [[ "$item" == "$cursor_user/globalStorage/"* && "$cursor_details" == 0 ]]; then
+          printf '\nFiles included if you delete Cursor globalStorage (already counted in the folder size)\n'
+          cursor_details=1
+        fi
+        [[ "$root" == 'Package sources' && "$kib" == 0 ]] && continue
+        printf '%12s   %s | %s\n' "$(format_size "$kib")" "$root" "$item"
+        ;;
+      cache)
+        identity "$item" >/dev/null || continue
+        developer_targets+=("$item")
+        add_target "$item" "$root" "$root"
+        ;;
+    esac
+  done <<< "$plan"
 }
 
 installed_cursor_commits() {
@@ -500,14 +647,21 @@ choose_simulator_groups() {
 
 find_busy_roots() {
   local paths report=roots
-  if [[ "$1" == --pids ]]; then
-    report=pids
+  if [[ "$1" == --pids || "$1" == --quit-pids || "$1" == --cursor-pids ]]; then
+    report=${1#--}
     shift
   fi
   paths=$(printf '%s\n' "$@")
   /usr/sbin/lsof -nP -a -u "$username" -Fpcfatn |
-    CLEANUP_SCAN_PATHS="$paths" CLEANUP_DERIVED_DATA="$derived_data_root" /usr/bin/awk -v report="$report" '
-      BEGIN {count = split(ENVIRON["CLEANUP_SCAN_PATHS"], roots, "\n")}
+    CLEANUP_SCAN_PATHS="$paths" CLEANUP_DERIVED_DATA="$derived_data_root" CLEANUP_CURSOR_USER="$cursor_user" \
+    /usr/bin/awk -v report="$report" '
+      BEGIN {
+        n = split(ENVIRON["CLEANUP_SCAN_PATHS"], paths, "\n")
+        for (i = 1; i <= n; i++) {
+          if (known[paths[i]]++) continue
+          roots[++count] = paths[i]
+        }
+      }
       /^p/ {pid = substr($0, 2); processes++; next}
       /^c/ {command = substr($0, 2); next}
       /^f/ {descriptor = substr($0, 2); access = ""; type = ""; next}
@@ -517,16 +671,30 @@ find_busy_roots() {
         name = substr($0, 2)
         sub(/^\/System\/Volumes\/Data\//, "/", name)
         sub(/^\/tmp\//, "/private/tmp/", name)
+        # Include idle Cursor helpers that could reopen the profile.
+        if (report == "cursor-pids" && descriptor == "txt" &&
+            name ~ /\/Cursor\.app\/Contents\/(MacOS\/Cursor|Frameworks\/Cursor Helper[^\/]*\.app\/Contents\/MacOS\/Cursor Helper[^\/]*)$/) {
+          if (!holder[pid]++) print pid
+          next
+        }
+        # These services can reopen DerivedData through child processes.
+        if (report == "quit-pids" && descriptor == "txt" &&
+            (name ~ /\/Xcode Service\.app\/Contents\/MacOS\/Xcode Service$/ ||
+             name ~ /\/GitHub Copilot for Xcode Extension\.app\/Contents\/MacOS\/GitHub Copilot for Xcode Extension$/)) {
+          if (!holder[pid]++) print pid
+          next
+        }
         if (descriptor == "txt" &&
             name == "/System/Library/PrivateFrameworks/StorageManagement.framework/PlugIns/DeveloperStorageExtension.appex/Contents/MacOS/DeveloperStorageExtension") {
           storage_reader[pid] = 1
         }
         for (i = 1; i <= count; i++) {
           if (roots[i] != "" && (name == roots[i] || index(name, roots[i] "/") == 1)) {
+            if (roots[i] == ENVIRON["CLEANUP_CURSOR_USER"] && descriptor == "cwd" && command == "zsh") continue
             if (roots[i] == ENVIRON["CLEANUP_DERIVED_DATA"] &&
                 ((descriptor == "cwd" && command ~ /^(zsh|bash|sh|fish|dash|ksh|tcsh|csh)$/) ||
                  (storage_reader[pid] && access == "r" && type == "DIR"))) continue
-            if (report == "pids") {
+            if (report != "roots") {
               if (!holder[pid]++) print pid
               next
             }
@@ -557,7 +725,7 @@ skip_busy_selections() {
   local roots=()
   local pending=("${selected[@]}")
   for root in "${selected_roots[@]}"; do
-    [[ "$root" == "$derived_data_root" ]] || roots+=("$root")
+    [[ "$root" == "$derived_data_root" || "$root" == "$cursor_user" ]] || roots+=("$root")
   done
   (( ${#roots[@]} > 0 )) || return 0
   busy=$(find_busy_roots "${roots[@]}") || stop 'Could not verify open files for the selected paths.'
@@ -582,6 +750,12 @@ derived_data_holder_app() {
   [[ "$owner" == "$uid" ]] || return 1
   case "$executable" in
     /*/Contents/MacOS/Xcode) expected=com.apple.dt.Xcode ;;
+    /*.app/Contents/Developer/Library/Xcode/Agents/Xcode\ Service.app/Contents/MacOS/Xcode\ Service)
+      expected=com.apple.dt.mcp-server ;;
+    /*.app/Contents/SharedFrameworks/SourceKit.framework/Versions/*/XPCServices/com.apple.dt.SKAgent.xpc/Contents/MacOS/com.apple.dt.SKAgent)
+      expected=com.apple.dt.SKAgent ;;
+    /*.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/*/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService)
+      expected=com.apple.dt.SWBBuildService ;;
     /*/Contents/MacOS/GitHub\ Copilot\ for\ Xcode\ Extension) expected=com.github.CopilotForXcode.ExtensionService ;;
     *) return 1 ;;
   esac
@@ -594,7 +768,7 @@ derived_data_holder_app() {
 force_quit_derived_data_holders() {
   local busy pid executable index attempt
   local pids=() executables=()
-  busy=$(find_busy_roots --pids "$derived_data_root") || return 2
+  busy=$(find_busy_roots --quit-pids "$derived_data_root") || return 2
   [[ -n "$busy" ]] || return 0
   while IFS= read -r pid; do
     if ! executable=$(derived_data_holder_app "$pid"); then
@@ -606,7 +780,8 @@ force_quit_derived_data_holders() {
   done <<< "$busy"
   for index in "${!pids[@]}"; do
     pid=${pids[$index]}
-    executable=$(derived_data_holder_app "$pid") || return 1
+    # A helper may have exited with its parent. The rescan still checks all holders.
+    executable=$(derived_data_holder_app "$pid") || continue
     [[ "$executable" == "${executables[$index]}" ]] || return 1
     printf 'Force-quitting %s (PID %s) to release DerivedData.\n' "${executable##*/}" "$pid"
     kill -KILL "$pid" || return 1
@@ -619,10 +794,78 @@ force_quit_derived_data_holders() {
   return 1
 }
 
+force_quit_cursor_holders() {
+  local busy attempt
+  busy=$(find_busy_roots --cursor-pids "$cursor_user") || return 2
+  [[ -n "$busy" ]] || return 0
+  /usr/bin/python3 -I - "$cursor_user" "$busy" <<'PY' || return 1
+import ctypes
+import os
+from pathlib import Path
+import plistlib
+import signal
+import subprocess
+import sys
+
+# ps may show the cursor-agent launcher even when the running binary is Node.
+libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+versions = Path(sys.argv[1]) / "globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/share/cursor-agent/versions"
+apps = (Path("/Applications/Cursor.app"), Path.home() / "Applications/Cursor.app")
+helpers = ("Cursor Helper", "Cursor Helper (GPU)", "Cursor Helper (Plugin)", "Cursor Helper (Renderer)")
+
+def identity(pid):
+    info = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "uid=", "-o", "lstart="],
+                          stdout=subprocess.PIPE, text=True)
+    if info.returncode or not info.stdout.strip():
+        return None
+    owner, started = info.stdout.split(maxsplit=1)
+    path = ctypes.create_string_buffer(4096)
+    if int(owner) != os.getuid() or libproc.proc_pidpath(pid, path, len(path)) <= 0:
+        return None
+    exe = Path(os.fsdecode(path.value))
+    if exe.name == "node" and exe.parent.parent == versions:
+        return exe, started
+    for app in apps:
+        main = app / "Contents/MacOS/Cursor"
+        if exe != main and not (exe.name in helpers and
+                exe == app / "Contents/Frameworks" / (exe.name + ".app") / "Contents/MacOS" / exe.name):
+            continue
+        with (app / "Contents/Info.plist").open("rb") as f:
+            if plistlib.load(f).get("CFBundleIdentifier") == "com.todesktop.230313mzl4w4u92":
+                return exe, started
+    return None
+
+# Verify the entire set before signaling anyone. Recheck for PID reuse.
+targets = {}
+for line in sys.argv[2].splitlines():
+    pid = int(line)
+    target = identity(pid) if pid > 1 else None
+    if not target:
+        raise SystemExit(f"Leaving unverified Cursor profile holder (PID {pid}) running.")
+    targets[pid] = target
+# Stop the main app first so it cannot restart helpers.
+for pid in sorted(targets, key=lambda pid: targets[pid][0].name != "Cursor"):
+    target = targets[pid]
+    if identity(pid) != target:
+        continue
+    print(f"Force-quitting {target[0].name} (PID {pid}) to release Cursor user data.", flush=True)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+PY
+  for attempt in 1 2 3 4 5; do
+    busy=$(find_busy_roots --cursor-pids "$cursor_user") || return 2
+    [[ -n "$busy" ]] || return 0
+    /bin/sleep 1
+  done
+  return 1
+}
+
 print_action_summary() {
   printf '\n%s summary\n' "$summary_title"
   print_targets "${completed[@]}"
-  printf 'Directories %s: %d. Total size: %s (measured before the operation).\n' \
+  printf 'Paths %s: %d. Total size: %s (measured before the operation).\n' \
     "$completed_verb" "${#completed[@]}" "$(format_size "$completed_kib")"
   if [[ "$operation" == hold ]] && (( ${#completed[@]} > 0 )); then
     printf 'Holding batch: %s\n' "$holding_batch"
@@ -764,6 +1007,9 @@ move_to_holding() {
 }
 
 printf 'Checking reviewed cleanup paths.\n'
+if [[ "$mode" == --preview || "$mode" == --delete ]]; then
+  collect_developer_targets
+fi
 for build_root in "$temp_root"/* "$temp_root"/*/DerivedData; do
   is_xcode_build_root "$build_root" || continue
   temp_build_roots+=("$build_root")
@@ -794,6 +1040,12 @@ for item in "${ai_ide_targets[@]}"; do
   esac
 done
 
+# Keep both choices separate from cache groups. Release the profile only after confirmation.
+if [[ "$mode" == --delete || "$mode" == --preview ]] && [[ -d "$cursor_user" ]]; then
+  add_target "$cursor_user/globalStorage" "$cursor_user" "$cursor_user/globalStorage" 'Cursor chat data, database backups and extension state (may sign you out)'
+  add_target "$cursor_user/History" "$cursor_user" "$cursor_user/History" 'Cursor local file edit history'
+fi
+
 if (( ! caches_only )); then
   support_plan=$(device_support_plan) || stop 'Could not review iOS DeviceSupport versions.'
   while IFS=$'\t' read -r action item; do
@@ -820,7 +1072,7 @@ fi
 
 if [[ "$mode" == --preview ]]; then
   add_simulator_targets
-  printf '\n%d eligible directories, approximately %s before APFS sharing.\n' \
+  printf '\n%d eligible paths, approximately %s before APFS sharing.\n' \
     "${#targets[@]}" "$(format_size "$total_kib")"
   print_targets "${!targets[@]}"
   if (( ${#targets[@]} > 0 )) && ! check_open_files "${activity_roots[@]}"; then
@@ -868,7 +1120,7 @@ fi
 index=0
 while (( index < ${#targets[@]} )); do
   if [[ "${targets[$index]}" == "$derived_data_root" ]]; then
-    choose_path "$index" "$derived_data_root (entire directory, including local package edits and archives; force-quit Xcode or its Copilot extension if needed)"
+    choose_path "$index" "$derived_data_root (entire directory, including local package edits and archives; force-quit Xcode Service and GitHub Copilot for Xcode Extension, plus Xcode and helpers if needed)"
     (( index += 1 ))
   elif is_target_group "$index"; then
     group_root=${group_roots[$index]}
@@ -879,6 +1131,9 @@ while (( index < ${#targets[@]} )); do
     done
     choose_target_group "$group_root" "${group_indices[@]}"
   else
+    if [[ "${activity_roots[$index]}" == "$cursor_user" ]]; then
+      printf '\n%s. Final confirmation will force-quit Cursor, Cursor Helper and Cursor agent Node processes. Save your work first.\n' "${target_labels[$index]}"
+    fi
     choose_path "$index" "${targets[$index]}"
     (( index += 1 ))
   fi
@@ -898,13 +1153,20 @@ if (( ${#selected[@]} == 0 )); then
 fi
 printf '\n%s\n' "$selection_title"
 print_targets "${selected[@]}"
-printf '%d directories, approximately %s.\n' "${#selected[@]}" "$(format_size "$selected_kib")"
+printf '%d paths, approximately %s.\n' "${#selected[@]}" "$(format_size "$selected_kib")"
 if (( reconcile_device_set )); then
   printf 'Also reconcile stale simulator references in %s/device_set.plist.\n' "$simulator_root"
 fi
+cursor_quit_status=pending
 for index in "${selected[@]}"; do
+  if [[ "${activity_roots[$index]}" == "$cursor_user" && "$cursor_quit_status" == pending ]]; then
+    printf 'Confirming will force-quit Cursor, Cursor Helper and Cursor agent Node processes. Unsaved work may be lost. Run this outside Cursor.\n'
+    cursor_quit_status=selected
+  fi
   if [[ "${targets[$index]}" == "$derived_data_root" ]]; then
-    printf 'Confirming DerivedData deletion may force-quit Xcode or its GitHub Copilot extension. Save your work first.\n'
+    printf '%s\n' \
+      'Confirming DerivedData deletion will force-quit Xcode Service and GitHub Copilot for Xcode Extension if running.' \
+      'It may also force-quit Xcode and its helpers if they are using DerivedData. Save your work first.'
   fi
 done
 if [[ "$operation" == hold ]]; then
@@ -915,10 +1177,10 @@ fi
 /usr/bin/perl -MPOSIX=tcflush,TCIFLUSH -e '
   my $result = tcflush(fileno(STDIN), TCIFLUSH);
   exit(defined($result) && $result == 0 ? 0 : 1);
-' || stop 'Could not clear pending terminal input. No files were changed.'
-printf 'Final confirmation. Proceed with the listed paths? [y/N] '
-IFS= read -r answer || stop 'Cancelled. No files were changed.'
-[[ "$answer" == y ]] || stop 'Cancelled. No files were changed.'
+' || stop 'Could not clear pending terminal input. No selected paths were changed.'
+printf 'Final confirmation. Proceed with the listed operations? [y/N] '
+IFS= read -r answer || stop 'Cancelled. No selected paths were changed.'
+[[ "$answer" == y ]] || stop 'Cancelled. No selected paths were changed.'
 update_device_set_on_exit=$reconcile_device_set
 
 skip_busy_selections
@@ -929,7 +1191,7 @@ fi
 for index in "${selected[@]}"; do
   item=${targets[$index]}
   is_reviewed_target "$item" || stop "Path is outside the reviewed list: $item"
-  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Directory changed after preview: $item"
+  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Path changed after preview: $item"
   check_nested_mounts "$item"
   if [[ "$operation" == hold ]]; then
     check_holding_volume "$item" "$holding_parent"
@@ -943,13 +1205,23 @@ fi
 for index in "${selected[@]}"; do
   item=${targets[$index]}
   is_reviewed_target "$item" || stop "Path is outside the reviewed list: $item"
-  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Directory changed after preview: $item"
+  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Path changed after preview: $item"
   if [[ "$item" == "$derived_data_root" ]] || is_simulator_target "$item"; then
     printf 'Rechecking selected path: %s\n' "$item"
   fi
   protected=$(protected_entry "$item") || stop "Could not check contents: $item"
   [[ -z "$protected" ]] || stop "Protected entry found: $protected"
-  if [[ "$item" == "$derived_data_root" ]]; then
+  if [[ "${activity_roots[$index]}" == "$cursor_user" ]]; then
+    if [[ "$cursor_quit_status" == selected ]]; then
+      force_quit_cursor_holders
+      cursor_quit_status=$?
+    fi
+    case "$cursor_quit_status" in
+      0) ;;
+      1) printf '  Skipping %s because Cursor user data could not be released.\n' "$item"; continue ;;
+      *) stop "Could not verify open files for $item" ;;
+    esac
+  elif [[ "$item" == "$derived_data_root" ]]; then
     force_quit_derived_data_holders
     case $? in
       0) ;;
@@ -975,7 +1247,7 @@ for index in "${selected[@]}"; do
     1) printf '  Skipping %s because it is in use.\n' "$item"; continue ;;
     *) stop "Could not verify open files for $item" ;;
   esac
-  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Directory changed after preview: $item"
+  [[ "$(identity "$item")" == "${identities[$index]}" ]] || stop "Path changed after preview: $item"
   if is_simulator_target "$item"; then
     devices=$(simulators_missing_runtimes) || stop 'Could not recheck simulator devices and runtimes.'
     [[ $'\n'"$devices" == *$'\n'"${item##*/}"$'\t'* ]] ||
@@ -986,6 +1258,9 @@ for index in "${selected[@]}"; do
   elif [[ "$operation" == delete ]]; then
     /bin/rm -rfx -- "$item" || stop "Deletion failed or was incomplete: $item"
     [[ ! -e "$item" && ! -L "$item" ]] || stop "Deletion was incomplete: $item"
+    if [[ "$item" == "$cursor_support/"* ]]; then
+      printf 'Cursor disk usage for %s: %s -> 0 B\n' "${item#"$cursor_support/"}" "$(format_size "$kib")"
+    fi
   else
     move_to_holding "$item"
   fi
