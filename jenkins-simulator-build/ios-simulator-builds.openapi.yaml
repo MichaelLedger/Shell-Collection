@@ -182,7 +182,7 @@ components:
         checkout: {type: string}
         commit: {type: string, description: 迁移时无法获知提交号可传空字符串。}
         scheme: {type: string}
-        create_time: {type: string, format: date-time, pattern: 'Z$', description: 首次成功发布时间，UTC RFC 3339。}
+        create_time: {type: string, format: date-time, pattern: 'Z$', description: 'UTC RFC 3339 publication time for the current app content. For the same version and build, a changed app SHA-256 refreshes this time. Identical reuploads preserve it.'}
         size_bytes: {type: integer, minimum: 1, maximum: 1073741824, description: ZIP 的字节数。}
     Build:
       allOf:

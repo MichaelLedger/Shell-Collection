@@ -1,5 +1,6 @@
 """Exercise the Jenkins shell's embedded Python with fake Git, Xcode and SMB."""
 import contextlib
+from datetime import datetime, timezone
 import errno
 import io
 import json
@@ -470,6 +471,45 @@ class PublishingTest(unittest.TestCase):
         self.assertEqual(self.api("/api/simulator-packages/FPUS-Simulator-arm64-1.0-123.zip")[0], 409)
         self.index.unlink()
         self.assertEqual(self.api()[0], 503)
+
+    def test_same_build_new_digest_refreshes_time_without_duplicate(self):
+        self.run_plan("fpus")
+        first = self.api()[1]["results"][0]["version"]
+        self.commit = "b" * 40
+        self.run_plan("fpus")
+        current = json.loads(self.index.read_text())[self.target("fpus").name]
+        self.assertNotEqual(current["sha256"], first["sha256"])
+        self.assertGreater(current["create_time"], first["create_time"])
+        self.assertEqual(len(current["versions"]), 1)
+        self.assertEqual(current["create_time"], current["versions"][0]["create_time"])
+
+    def test_recover_corrected_time_from_legacy_pending_replacement(self):
+        self.run_plan("fpus")
+        self.commit = "b" * 40
+        self.lock_index = 100
+        self.run_plan("fpus", failure=True)
+        journal = self.root / "build/simulator-index-pending.json"
+        batch = json.loads(journal.read_text())
+        name = self.target("fpus").name
+        entry = batch["entries"][name]
+        stamp = entry["create_time"]
+        batch["base"][name]["create_time"] = batch["base"][name]["versions"][0]["create_time"] = stamp
+        journal.write_text(json.dumps(batch))
+        archive = next((self.share / "history").rglob(entry["sha256"] + "/*.zip"))
+        later = archive.stat().st_mtime + 60
+        os.utime(archive, (later, later))
+        corrected = datetime.fromtimestamp(int(archive.stat().st_mtime), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        entry["create_time"] = entry["versions"][0]["create_time"] = corrected
+        current = {**batch["base"], name: entry}
+        self.lock_index = 0
+        self.index.write_text(json.dumps({**current, name: dict(entry, commit="c" * 40)}))
+        with self.assertRaisesRegex(ValueError, "Conflicting SMB"):
+            self.run_plan("fpus")
+        self.index.write_text(json.dumps(current))
+        self.run_plan("fpus")
+        self.assertEqual((self.built, self.writes), ([], []))
+        self.assertEqual(json.loads(self.index.read_text()), current)
+        self.assertFalse(journal.exists())
 
     def test_repair_zip_and_preserve_first_publication_time(self):
         self.run_plan("fpus")

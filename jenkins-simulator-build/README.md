@@ -114,7 +114,9 @@ The draft specifies downloads and disk filenames. Jenkins uses the existing SMB 
 
 Each index entry keeps the latest app metadata and adds `app_name`, `code`, `package_type`, `filename`, `disk_filename`, `create_time`, `size_bytes`, `versions` and `retired`. The ZIP must be between 1 byte and 1 GiB and contain one signed simulator app with an arm64 executable. The size measures the ZIP. The SHA-256 covers the extracted app using the same rules as `install.py`.
 
-Jenkins keeps the latest 20 distinct version and build pairs per regional app name, newest publication first. Rebuilding the current pair preserves its first UTC publication time. Jenkins rejects promotion of a previous pair still in history. After verifying the index and fingerprint cache, Jenkins removes superseded ZIPs and those past the limit. Retired identifiers remain in the index for HTTP 410. Check `WARNING SMB history cleanup` if a lock leaves an unlisted ZIP behind.
+Jenkins keeps the latest 20 distinct version and build pairs per regional app name, newest publication first. For the current pair, a changed app SHA-256 refreshes `create_time` in both the latest record and the first history row after a successful replacement. An identical upload preserves the time. Neither case adds a duplicate history row. Jenkins rejects promotion of a previous pair still in history. After verifying the index and fingerprint cache, Jenkins removes superseded ZIPs and those past the limit. Retired identifiers remain in the index for HTTP 410. Check `WARNING SMB history cleanup` if a lock leaves an unlisted ZIP behind.
+
+For a pending replacement from the old publisher that reused the previous timestamp despite a changed hash, recovery accepts a manual correction to the replacement ZIP's SMB modification time in whole UTC seconds. Both timestamps must agree and all other fields must match the pending entry. Recovery still verifies the app and ZIP before saving the cache.
 
 ### Connecting the package service
 

@@ -1346,15 +1346,15 @@
     "bundleID": "com.sincerely.postagram",
     "checkout": "PG",
     "code": "PG",
-    "commit": "63613c8b7d1834b9cd30ffecf1d1ff635ecca3bd",
-    "create_time": "2026-12-22T09:06:55.793595Z",
+    "commit": "7fe8c151bf643ae600008d33568b8290e336a963",
+    "create_time": "2026-12-24T09:51:40Z",
     "disk_filename": "9003.app.zip",
     "filename": "PG-Simulator-arm64-70.20.0-9003.zip",
     "package_type": "app",
     "retired": [],
     "scheme": "Postagram Release",
-    "sha256": "6040618c4dc6f4491b003e14778307f2f63120e0499a9bfbd72f3b6fb49b16ab",
-    "size_bytes": 146981144,
+    "sha256": "a76c6f35925eaa60a2895b9499b5656755fb8a4ad876bee70476f3adc2d8972b",
+    "size_bytes": 146103022,
     "version": "70.20.0",
     "versions": [
       {
@@ -1363,11 +1363,11 @@
         "build": "9003",
         "bundleID": "com.sincerely.postagram",
         "checkout": "PG",
-        "commit": "63613c8b7d1834b9cd30ffecf1d1ff635ecca3bd",
-        "create_time": "2026-12-22T09:06:55.793595Z",
+        "commit": "7fe8c151bf643ae600008d33568b8290e336a963",
+        "create_time": "2026-12-24T09:51:40Z",
         "scheme": "Postagram Release",
-        "sha256": "6040618c4dc6f4491b003e14778307f2f63120e0499a9bfbd72f3b6fb49b16ab",
-        "size_bytes": 146981144,
+        "sha256": "a76c6f35925eaa60a2895b9499b5656755fb8a4ad876bee70476f3adc2d8972b",
+        "size_bytes": 146103022,
         "version": "70.20.0"
       }
     ]

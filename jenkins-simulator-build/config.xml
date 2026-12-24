@@ -58,7 +58,7 @@ from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from publish_bundle import stage_bundle, install_bundle, bundle_digest, clear_previous, unpack
-from build_simulator import parse_plan, prepare, build, git, release_build_number, build_fingerprint
+from build_simulator import BUILD_OFFSETS, parse_plan, prepare, build, git, release_build_number, build_fingerprint
 
 def profile(branch, project, pins):
     return dict(MAIN_BRANCH=branch,
@@ -185,8 +185,9 @@ def register_archive(name, entry, staged):
     else:
         uploaded.rename(path)
         uploaded.touch(exist_ok=False)  # Keep the staging cleanup contract.
+    identical = same and history[0]["sha256"] == entry["sha256"]
     build = dict(entry, size_bytes=path.stat().st_size,
-                 create_time=history[0]["create_time"] if same else None)
+                 create_time=history[0]["create_time"] if identical else None)
     rows = [build] + history[1 if same else 0:]
     retired = set(old.get("retired", []))
     retired.update(identity(r) for r in rows[20:])
@@ -326,6 +327,26 @@ def save_index():
     save_local(journal, batch)
     finish_index(batch)
 
+def recover_publish_time(batch, name, current):
+    # Older journals reused the previous timestamp even when the app changed.
+    base = batch["base"].get(name)
+    entry = batch["entries"][name]
+    if (not base or not entry.get("versions") or identity(base) != identity(entry)
+            or base["sha256"] == entry["sha256"] or base["create_time"] != entry["create_time"]):
+        return False
+    mtime = archive_path(name, entry).stat().st_mtime
+    stamp = datetime.fromtimestamp(int(mtime), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    first, *older = entry["versions"]
+    corrected = dict(entry, create_time=stamp, versions=[dict(first, create_time=stamp), *older])
+    if current != corrected:
+        return False
+    app = entry["checkout"]
+    number = entry["build"] if app in BUILD_OFFSETS else None
+    if batch["inputs"][name] == build_fingerprint(apps[app], entry, number, xcode):
+        batch["inputs"][name] = build_fingerprint(apps[app], corrected, number, xcode)
+    batch["entries"][name] = corrected
+    return True
+
 def finish_index(batch, recovering=False):
     require_share()
     current = load_records(index)
@@ -336,7 +357,9 @@ def finish_index(batch, recovering=False):
         raise ValueError("Missing SMB index records")
     for name, entry in entries.items():
         if current.get(name) not in (batch["base"].get(name), entry):
-            raise ValueError(f"Conflicting SMB index entry for {name}")
+            if not recovering or not recover_publish_time(batch, name, current.get(name)):
+                raise ValueError(f"Conflicting SMB index entry for {name}")
+            entry = entries[name]
         if entry.get("versions"):
             if not archive_present(name, entry):
                 raise ValueError(f"Invalid pending ZIP for {name}")
@@ -443,6 +466,7 @@ try:
 except (OSError, ValueError) as exc:
     print("WARNING Ignoring invalid local fingerprints", exc)
     fingerprints = {}
+xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
 if journal.exists():
     print("Preparing recovery of", journal)
     finish_index(load_records(journal), recovering=True)
@@ -450,7 +474,6 @@ if journal.exists():
 else:
     previous = load_records(index)
     clean_backups(previous)
-xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
 numbers = {}
 skipped = 0
 archives = workspace / "build/simulator"
