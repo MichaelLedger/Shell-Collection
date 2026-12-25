@@ -54,7 +54,7 @@ Paths are relative to each checkout. Each run fetches the latest commit on the c
 |---|---|---|---|
 | FP | FP_4.53 | FreePrints/FullBellyIntl.xcodeproj | FreePrints/MyDealsSDK → MD_4.23.0 |
 | PB | PB_3.23.0 | PhotoBooks/Wrenda.xcodeproj | PhotoBooks/MyDealsSDK → MD_4.23.2, PhotoBooks/PBSubmodule → MPB_3.23.0 |
-| PT | PT_7.68 | PhotoTiles/FPTiles.xcodeproj | PhotoTiles/MyDealsSDK → MD_4.21.4 |
+| PT | PT_7.69 | PhotoTiles/FPTiles.xcodeproj | PhotoTiles/MyDealsSDK → MD_4.23.4 |
 | GC | GC_1.16.0 | Calendar/FullBellyIntl.xcodeproj | Calendar/MyDealsSDK → MD_4.22.6 |
 | PA | PA_2.14 | PhotoArts/PhotoArts.xcodeproj | PhotoArts/MyDealsSDK → MD_4.22.3 |
 | GA | release/5.11_gift | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.12, MyDealsSDK → MD_4.23.12 |
