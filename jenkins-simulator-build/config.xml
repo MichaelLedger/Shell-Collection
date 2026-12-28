@@ -20,8 +20,8 @@ PC=PersonalCreations
 FC=FreePrints Cards Release
 PT=fpus,easytiles
 FPG=FPGifts
-PA=paus
 STI=SimplyToImpress
+PA=paus
 Ink=Ink Release
 GA=Gifts
 GC=fpus
@@ -74,7 +74,7 @@ apps = {
                   {"GiftsEverywhereSDK": "FG_8.15.12", "MyDealsSDK": "MD_4.23.12"}),
     "GC": profile("GC_1.16.0", "Calendar/FullBellyIntl.xcodeproj",
                   {"Calendar/MyDealsSDK": "MD_4.22.6"}),
-    "PA": profile("PA_2.14", "PhotoArts/PhotoArts.xcodeproj",
+    "PA": profile("PA_2.15", "PhotoArts/PhotoArts.xcodeproj",
                   {"PhotoArts/MyDealsSDK": "MD_4.22.3"}),
     "STI": profile("release/1.24_sti", "Synergy.xcodeproj",
                    {"GiftsEverywhereSDK": "FG_8.15.14", "MyDealsSDK": "MD_4.23.14"}),
@@ -445,8 +445,8 @@ PC=PersonalCreations
 FC=FreePrints Cards Release
 PT=fpus,easytiles
 FPG=FPGifts
-PA=paus
 STI=SimplyToImpress
+PA=paus
 Ink=Ink Release
 GA=Gifts
 GC=fpus
