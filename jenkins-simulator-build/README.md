@@ -1,37 +1,47 @@
 # iOS Simulator builds in Jenkins
 
-[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) checks 29 schemes from 12 Git checkouts once daily between **00:00 and 00:59 Shanghai time**. Jenkins selects a stable minute based on the job name (currently **00:36**). It rebuilds changed or missing packages, publishes extracted `.app` bundles to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) and updates the shared index once at the end.
+[FP_iOS_Simulator](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/) checks **26 schemes from 10 Git checkouts** once daily between **00:00 and 00:59 Shanghai time**. Jenkins selects a stable minute based on the job name (currently **00:36**). It rebuilds changed or missing packages, publishes extracted `.app` bundles to [SimulatorBuilds](smb://10.4.0.16/AIShareDataPub/SimulatorBuilds) and updates the shared index once at the end.
 
-## Run all apps or a subset
+## Run the default plan or a subset
 
-Open [Build with Parameters](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/build?delay=0sec). Keep the default `BUILD_PLAN` for a full run. For a partial build, keep only the requested apps and schemes. Use one line per checkout and preserve case and spaces. For example, this builds two FP regions, one PB region and EasyTiles.
+Open [Build with Parameters](http://10.4.2.6:8080/view/FP_iOS/job/FP_iOS_Simulator/build?delay=0sec). Keep the default `BUILD_PLAN` to run the scheduled selection. For a partial build, keep only the requested apps and schemes. Use one line per checkout and preserve case and spaces. For example, this builds two FP regions, one PB region and PhotoTiles.
 
 ```text
 FP=fpus,fpuk
 PB=WrendaCA
-PT=easytiles
+PT=fpus
 ```
 
 Jenkins processes the plan from top to bottom. The default puts frequently updated apps first. Manual runs follow the order you enter. All regions of each checkout stay together.
 
 The release and SDK refresh task recalculates the default order from `~/Documents/Corporation/PlanetArt Mobile Master Roadmap.xlsx` on every run, even when branches and pins stay the same. It uses the latest calendar year with released iOS builds through today. It counts each iOS build number once per app across regions, maps FPA to PA, and combines PT and EasyTiles. Higher counts go first. Ties keep their current Jenkins order. If the roadmap is missing, outdated or unclear, the task keeps the existing order and continues checking branches and SDK mappings.
 
-The default plan is also the list of supported schemes.
+### Default BUILD_PLAN
 
 ```text
 FP=fpus,fpuk,fpca,fpde,fpes,fpfr,fpie,fpit,fpnl
 PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL
 PC=PersonalCreations
 FC=FreePrints Cards Release
-PT=fpus,easytiles
+PT=fpus
 FPG=FPGifts
 STI=SimplyToImpress
 PA=paus
 Ink=Ink Release
 GA=Gifts
-GC=fpus
-PG=Postagram Release
 ```
+
+### Sunset apps available for manual builds
+
+Jenkins supports 29 schemes across 12 checkouts. The daily refresh keeps these three sunset apps out of the default plan while retaining their SDK checks and SMB index entries.
+
+| Sunset app | Code | Manual BUILD_PLAN line |
+|---|---|---|
+| Postagram | PG | `PG=Postagram Release` |
+| EasyTiles | ET | `PT=easytiles` |
+| PhotoCalendars | CD | `GC=fpus` |
+
+PhotoTiles stays in the default plan. To build it alongside EasyTiles, replace `PT=fpus` with `PT=fpus,easytiles`. Jenkins rejects duplicate checkout lines.
 
 GA and PG each use one release scheme for all regions. The shared projects also contain other apps, extensions and a Postagram beta scheme.
 
@@ -108,7 +118,7 @@ For the count-based apps, the helper sets and reads back `CFBundleVersion` in th
 
 ## Simulator package API (1.0.0-draft)
 
-The first run after migration rebuilds each selected scheme that lacks history. A full plan may rebuild all 29 schemes once. History starts with the first successful publication for each region. Existing `.app` paths, the top-level index keys and the SMB installer continue to work.
+The first run after migration rebuilds each selected scheme that lacks history. A manual plan can include all 29 schemes. History starts with the first successful publication for each region. Existing `.app` paths, the top-level index keys and the SMB installer continue to work.
 
 The draft specifies downloads and disk filenames. Jenkins uses the existing SMB connection for uploads. This implementation stores each verified ZIP under `SimulatorBuilds/history/<app_name>/<version>/<app SHA-256>/<build>.app.zip`. The digest directory keeps a corrected package separate while readers still use the previous index. For example, the service presents `46830.app.zip` as `FPUS-Simulator-arm64-4.53.0-46830.zip`. Clients use the returned URL directly.
 

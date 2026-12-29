@@ -18,15 +18,13 @@
 PB=WrendaUS,WrendaUK,WrendaCA,WrendaDE,WrendaES,WrendaFR,WrendaIE,WrendaIT,WrendaNL
 PC=PersonalCreations
 FC=FreePrints Cards Release
-PT=fpus,easytiles
+PT=fpus
 FPG=FPGifts
 STI=SimplyToImpress
 PA=paus
 Ink=Ink Release
-GA=Gifts
-GC=fpus
-PG=Postagram Release</defaultValue>
-          <description>Keep one line per app. Remove apps or schemes to build a subset. The default covers all 12 apps and 29 schemes.</description>
+GA=Gifts</defaultValue>
+          <description>The default covers 26 schemes from 10 checkouts. Use one line per checkout. The three sunset apps are manual only. Use PG=Postagram Release for Postagram (PG), PT=easytiles for EasyTiles (ET) and GC=fpus for PhotoCalendars (CD). To include both PhotoTiles and EasyTiles, use PT=fpus,easytiles.</description>
         </hudson.model.TextParameterDefinition>
       </parameterDefinitions>
     </hudson.model.ParametersDefinitionProperty>
