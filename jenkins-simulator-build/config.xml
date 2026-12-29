@@ -62,8 +62,8 @@ def profile(branch, project, pins):
     return dict(MAIN_BRANCH=branch,
                 PROJECT_PATH=project, SUBMODULE_BRANCH_MAPPING=pins)
 
-cards = profile("70.20_cards", "Synergy.xcodeproj",
-                {"GiftsEverywhereSDK": "FG_8.15.16", "MyDealsSDK": "MD_4.22.16"})
+cards = profile("70.21_cards", "Synergy.xcodeproj",
+                {"GiftsEverywhereSDK": "FG_8.16.16", "MyDealsSDK": "MD_4.25.16"})
 apps = {
     "FC": cards,
     "Ink": cards,
@@ -73,7 +73,7 @@ apps = {
     "GC": profile("GC_1.16.0", "Calendar/FullBellyIntl.xcodeproj",
                   {"Calendar/MyDealsSDK": "MD_4.22.6"}),
     "PA": profile("PA_2.15", "PhotoArts/PhotoArts.xcodeproj",
-                  {"PhotoArts/MyDealsSDK": "MD_4.22.3"}),
+                  {"PhotoArts/MyDealsSDK": "MD_4.23.3"}),
     "STI": profile("release/1.24_sti", "Synergy.xcodeproj",
                    {"GiftsEverywhereSDK": "FG_8.15.14", "MyDealsSDK": "MD_4.23.14"}),
     "FP": profile("FP_4.53", "FreePrints/FullBellyIntl.xcodeproj",

@@ -66,9 +66,9 @@ Paths are relative to each checkout. Each run fetches the latest commit on the c
 | PB | PB_3.23.0 | PhotoBooks/Wrenda.xcodeproj | PhotoBooks/MyDealsSDK → MD_4.23.2, PhotoBooks/PBSubmodule → MPB_3.23.0 |
 | PT | PT_7.69 | PhotoTiles/FPTiles.xcodeproj | PhotoTiles/MyDealsSDK → MD_4.23.4 |
 | GC | GC_1.16.0 | Calendar/FullBellyIntl.xcodeproj | Calendar/MyDealsSDK → MD_4.22.6 |
-| PA | PA_2.15 | PhotoArts/PhotoArts.xcodeproj | PhotoArts/MyDealsSDK → MD_4.22.3 |
+| PA | PA_2.15 | PhotoArts/PhotoArts.xcodeproj | PhotoArts/MyDealsSDK → MD_4.23.3 |
 | GA | release/5.11_gift | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.12, MyDealsSDK → MD_4.23.12 |
-| FC, Ink, PG | 70.20_cards | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.16, MyDealsSDK → MD_4.22.16 |
+| FC, Ink, PG | 70.21_cards | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.16.16, MyDealsSDK → MD_4.25.16 |
 | FPG | release/72.27_gifts | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.16.8, MyDealsSDK → MD_4.25.8 |
 | PC | release/10.26_pc | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.16.10, MyDealsSDK → MD_4.23.10 |
 | STI | release/1.24_sti | Synergy.xcodeproj | GiftsEverywhereSDK → FG_8.15.14, MyDealsSDK → MD_4.23.14 |
